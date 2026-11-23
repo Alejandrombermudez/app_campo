@@ -264,6 +264,7 @@ export function EvaluacionPage() {
         {step.id.startsWith('cobertura_z') && (
           <Step03
             zona={zona}
+            localEvaluacionId={ev.local_id}
             data={zonaData.cobertura}
             onChange={v => setZona(zona, 'cobertura', v as Partial<SeccionCobertura>)}
           />

@@ -55,6 +55,40 @@ export function Step02({ data, onChange }: Props) {
       <Field label="¿Hay mano de obra disponible en la zona?">
         <YesNo val={data.mano_obra_disponible ?? null} onChange={v => set('mano_obra_disponible', v)} />
       </Field>
+
+      {/* Requisitos de Corpoamazonia (P05 y P04): implementación y compromiso después de los 2 años */}
+      <Field label="¿Le interesa participar en la siembra o el mantenimiento?">
+        <YesNo val={data.interes_participar ?? null} onChange={v => set('interes_participar', v)} />
+      </Field>
+
+      <Field label="¿Acepta conservar el área sembrada después de los 2 años de mantenimiento?">
+        <RadioGrp
+          opts={['Sí', 'No', 'Lo consultará']}
+          val={data.conservar_despues_2_anios ?? ''}
+          onChange={v => set('conservar_despues_2_anios', v)}
+          cols={3}
+        />
+      </Field>
+
+      {data.conservar_despues_2_anios && data.conservar_despues_2_anios !== 'No' && (
+        <Field label="Tipo de acuerdo">
+          <RadioGrp
+            opts={['Acuerdo de conservación', 'Otro']}
+            val={data.tipo_acuerdo ?? ''}
+            onChange={v => set('tipo_acuerdo', v)}
+            cols={2}
+          />
+          {data.tipo_acuerdo === 'Otro' && (
+            <input
+              type="text"
+              placeholder="¿Cuál?"
+              value={data.tipo_acuerdo_otro ?? ''}
+              onChange={e => set('tipo_acuerdo_otro', e.target.value)}
+              className="mt-2"
+            />
+          )}
+        </Field>
+      )}
     </div>
   )
 }

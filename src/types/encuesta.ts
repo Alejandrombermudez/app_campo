@@ -5,6 +5,9 @@
 // ver ARQUITECTURA_DATOS.md §3.3. Esta sección solo guarda lo que se sabe
 // preguntando en terreno.
 export interface EncuestaGeneral {
+  // Autorización de tratamiento de datos personales (Ley 1581 de 2012), al
+  // inicio de la encuesta: requisito P15 de la matriz de Corpoamazonia (2026-11-20).
+  autoriza_tratamiento_datos?: boolean | null
   encuesta_no: string
   fecha_encuesta: string
   encuestador: string

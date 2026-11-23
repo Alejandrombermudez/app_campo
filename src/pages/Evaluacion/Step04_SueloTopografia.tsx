@@ -1,4 +1,6 @@
 import { RadioGrp } from '../../components/ui/RadioGrp'
+import { ChkGroup } from '../../components/ui/ChkGroup'
+import { YesNo } from '../../components/ui/YesNo'
 import { PhotoCapture } from '../../components/ui/PhotoCapture'
 import type { SeccionSuelo } from '../../types/evaluacion'
 
@@ -44,10 +46,10 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
       {/* ── 1. Textura del suelo ──────────────────────────────────────────── */}
       <Field label="Textura del suelo (al tacto)" hint="Selecciona la opción y toca 'Ver referencia' para ver un ejemplo visual">
         <RadioGrp
-          opts={['Arcilloso', 'Arenoso']}
+          opts={['Arcilloso', 'Arenoso', 'Franco']}
           val={data.textura_suelo ?? ''}
           onChange={v => set('textura_suelo', v)}
-          cols={2}
+          cols={3}
         />
       </Field>
 
@@ -64,6 +66,21 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
           referenceLabel={texRef?.label}
         />
       </div>
+
+      {/* Muestra de suelo para análisis (Corpoamazonia P07 / P24: define la fertilización) */}
+      <Field label="¿Se tomó muestra de suelo?">
+        <YesNo val={data.muestra_suelo ?? null} onChange={v => set('muestra_suelo', v)} />
+      </Field>
+      {data.muestra_suelo && (
+        <Field label="Código de la muestra">
+          <input
+            type="text"
+            placeholder="Ej: M-01"
+            value={data.codigo_muestra_suelo ?? ''}
+            onChange={e => set('codigo_muestra_suelo', e.target.value)}
+          />
+        </Field>
+      )}
 
       {/* ── 2. Drenaje superficial ────────────────────────────────────────── */}
       <Field label="Drenaje superficial">
@@ -161,6 +178,50 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
           className="w-40"
         />
       </div>
+
+      {/* ── Preparación del terreno (Corpoamazonia P21) ──────────────────── */}
+      <Field label="¿Se puede mecanizar la preparación del terreno?">
+        <YesNo val={data.se_puede_mecanizar ?? null} onChange={v => set('se_puede_mecanizar', v)} />
+      </Field>
+      {data.se_puede_mecanizar != null && (
+        <Field label="Motivo">
+          <input
+            type="text"
+            placeholder={data.se_puede_mecanizar ? 'Ej: plano y con entrada para tractor' : 'Ej: pendiente, roca, sin acceso'}
+            value={data.motivo_mecanizar ?? ''}
+            onChange={e => set('motivo_mecanizar', e.target.value)}
+          />
+        </Field>
+      )}
+
+      <Field label="Vegetación competidora">
+        <ChkGroup
+          opts={['Pasto introducido', 'Helechos', 'Otra', 'Ninguna']}
+          val={data.vegetacion_competidora ?? []}
+          onChange={v => set('vegetacion_competidora', v)}
+          cols={2}
+          exclusiva="Ninguna"
+        />
+      </Field>
+      {data.vegetacion_competidora?.includes('Pasto introducido') && (
+        <Field label="¿Qué pasto?">
+          <input
+            type="text"
+            placeholder="Ej: Brachiaria"
+            value={data.pasto_introducido_cual ?? ''}
+            onChange={e => set('pasto_introducido_cual', e.target.value)}
+          />
+        </Field>
+      )}
+      {data.vegetacion_competidora?.includes('Otra') && (
+        <Field label="¿Cuál otra?">
+          <input
+            type="text"
+            value={data.vegetacion_competidora_otra ?? ''}
+            onChange={e => set('vegetacion_competidora_otra', e.target.value)}
+          />
+        </Field>
+      )}
 
       {/* ── 6. Observaciones ─────────────────────────────────────────────── */}
       <Field label="Observaciones de suelo / topografía" hint="Zonas inundables, cárcavas, características especiales…">

@@ -155,7 +155,7 @@ export function CaracterizacionPage() {
 
       <main className="flex-1 overflow-y-auto px-4 py-5">
         {pestana === 'cobertura' && (
-          <Step03 zona={sitio.zona_numero} data={zona.cobertura}
+          <Step03 zona={sitio.zona_numero} localEvaluacionId={ev.local_id} fotoPrefijo={zona.foto_clave} data={zona.cobertura}
             onChange={v => cambiarZona({ cobertura: v as Partial<SeccionCobertura> })} />
         )}
         {pestana === 'suelo' && (

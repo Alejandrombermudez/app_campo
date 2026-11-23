@@ -30,6 +30,11 @@ export interface SeccionCartografia {
   observaciones_sociales: string
   mano_obra_disponible: boolean
   experiencia_restauracion?: boolean    // ya no se pregunta (2026-11-13)
+  // Requisitos de Corpoamazonia (Ley del Árbol, matriz del 2026-11-20): P04 y P05.
+  conservar_despues_2_anios?: string    // Sí / No / Lo consultará
+  tipo_acuerdo?: string                 // Acuerdo de conservación / Otro
+  tipo_acuerdo_otro?: string
+  interes_participar?: boolean          // ¿Le interesa participar en la siembra o el mantenimiento?
 }
 
 // ─── §3 Cobertura Vegetal (por zona) ─────────────────────────────────────────
@@ -43,6 +48,17 @@ export interface SeccionCobertura {
   presion_fauna_ganado: string
   requiere_proteccion?: string      // vieja y ambigua; ya no se pregunta (2026-11-13)
   requiere_aislamiento?: string     // Sí, todo el sitio / Sí, una parte / No hace falta
+  // Requisitos de Corpoamazonia (matriz del 2026-11-20): P11, P12, P20 y P22.
+  especies_regeneracion?: string    // especies que se ven en la regeneración natural
+  foto_especies_id?: number | null  // foto opcional para identificar especies
+  distancia_bosque_m?: number | null
+  colinda_bosque_ronda?: boolean
+  conecta_fragmentos?: boolean
+  hay_cerca?: boolean
+  estado_cerca?: string             // Buena / Regular / Mala
+  tipo_cerca_recomendada?: string   // Púas / Eléctrica
+  hormiga_arriera?: string          // No / Nidos / Caminos activos
+  otras_plagas?: string
 }
 
 // ─── §4 Suelo y Topografía (por zona) ────────────────────────────────────────
@@ -60,6 +76,14 @@ export interface SeccionSuelo {
   foto_drenaje_id: number | null
   foto_pendiente_id: number | null
   foto_erosion_id: number | null
+  // Requisitos de Corpoamazonia (matriz del 2026-11-20): P07 y P21.
+  muestra_suelo?: boolean
+  codigo_muestra_suelo?: string
+  se_puede_mecanizar?: boolean
+  motivo_mecanizar?: string
+  vegetacion_competidora?: string[] // Pasto introducido / Helechos / Otra / Ninguna
+  pasto_introducido_cual?: string
+  vegetacion_competidora_otra?: string
 }
 
 // ─── §5 Logística y Acceso (por zona) ────────────────────────────────────────

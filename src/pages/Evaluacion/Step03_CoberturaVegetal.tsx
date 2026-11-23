@@ -1,8 +1,14 @@
 import { RadioGrp } from '../../components/ui/RadioGrp'
+import { YesNo } from '../../components/ui/YesNo'
+import { PhotoCapture } from '../../components/ui/PhotoCapture'
 import type { SeccionCobertura } from '../../types/evaluacion'
 
 interface Props {
   zona: number
+  /** Sin él (módulo viejo `Predio`, que no sube esta foto) no se ofrece la foto de especies. */
+  localEvaluacionId?: string
+  /** Prefijo de las fotos (prefijoFotos de types/evaluacion). Sin él: `zona_<número>`, como antes. */
+  fotoPrefijo?: string
   data: Partial<SeccionCobertura>
   onChange: (d: Partial<SeccionCobertura>) => void
 }
@@ -19,7 +25,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 const COBERTURA_BASE = ['Rastrojo bajo', 'Rastrojo alto', 'Pastizal', 'Bosque secundario', 'Bosque ripario', 'Mixto']
 
-export function Step03({ zona, data, onChange }: Props) {
+export function Step03({ zona, localEvaluacionId, fotoPrefijo, data, onChange }: Props) {
+  const pf = fotoPrefijo ?? `zona_${zona}`
   const set = (k: keyof SeccionCobertura, v: unknown) => onChange({ ...data, [k]: v })
 
   // Detectar si la cobertura dominante es un valor "Otro"
@@ -77,6 +84,20 @@ export function Step03({ zona, data, onChange }: Props) {
         />
       </Field>
 
+      {/* Foto opcional para identificar especies (Corpoamazonia P11) */}
+      {localEvaluacionId && (
+        <div className="bg-gray-50 rounded-xl p-3 space-y-2 border border-gray-100">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Foto — Especies (opcional)</p>
+          <PhotoCapture
+            fieldKey={`${pf}_especies`}
+            localEvaluacionId={localEvaluacionId}
+            currentPhotoId={data.foto_especies_id ?? null}
+            onCapture={id => set('foto_especies_id', id)}
+            onRemove={() => set('foto_especies_id', null)}
+          />
+        </div>
+      )}
+
       {/* 5. Regeneración natural */}
       <Field label="Regeneración natural activa (plántulas/brinzales)">
         <RadioGrp
@@ -84,6 +105,15 @@ export function Step03({ zona, data, onChange }: Props) {
           val={data.regeneracion_natural ?? ''}
           onChange={v => set('regeneracion_natural', v)}
           cols={3}
+        />
+      </Field>
+
+      <Field label="Especies en la regeneración natural" hint="Las que se reconozcan entre plántulas y brinzales">
+        <textarea
+          rows={2}
+          placeholder="Ej: Guarumo, Yarumo, Balso…"
+          value={data.especies_regeneracion ?? ''}
+          onChange={e => set('especies_regeneracion', e.target.value)}
         />
       </Field>
 
@@ -113,6 +143,65 @@ export function Step03({ zona, data, onChange }: Props) {
           val={data.requiere_aislamiento ?? ''}
           onChange={v => set('requiere_aislamiento', v)}
           cols={3}
+        />
+      </Field>
+
+      {/* Cerca existente (Corpoamazonia P20) */}
+      <Field label="¿Hay cerca en el sitio?">
+        <YesNo val={data.hay_cerca ?? null} onChange={v => set('hay_cerca', v)} />
+      </Field>
+      {data.hay_cerca && (
+        <Field label="Estado de la cerca">
+          <RadioGrp
+            opts={['Buena', 'Regular', 'Mala']}
+            val={data.estado_cerca ?? ''}
+            onChange={v => set('estado_cerca', v)}
+            cols={3}
+          />
+        </Field>
+      )}
+      <Field label="Tipo de cerca recomendada">
+        <RadioGrp
+          opts={['Púas', 'Eléctrica']}
+          val={data.tipo_cerca_recomendada ?? ''}
+          onChange={v => set('tipo_cerca_recomendada', v)}
+          cols={2}
+        />
+      </Field>
+
+      {/* Conectividad (Corpoamazonia P12) */}
+      <Field label="Distancia al bosque más cercano (m)">
+        <input
+          type="number"
+          min={0}
+          placeholder="metros"
+          value={data.distancia_bosque_m ?? ''}
+          onChange={e => set('distancia_bosque_m', e.target.value ? parseFloat(e.target.value) : null)}
+          className="w-40"
+        />
+      </Field>
+      <Field label="¿Colinda con bosque o ronda hídrica?">
+        <YesNo val={data.colinda_bosque_ronda ?? null} onChange={v => set('colinda_bosque_ronda', v)} />
+      </Field>
+      <Field label="¿Conecta dos fragmentos de bosque?">
+        <YesNo val={data.conecta_fragmentos ?? null} onChange={v => set('conecta_fragmentos', v)} />
+      </Field>
+
+      {/* Plagas (Corpoamazonia P22) */}
+      <Field label="¿Hay hormiga arriera?">
+        <RadioGrp
+          opts={['No', 'Nidos', 'Caminos activos']}
+          val={data.hormiga_arriera ?? ''}
+          onChange={v => set('hormiga_arriera', v)}
+          cols={3}
+        />
+      </Field>
+      <Field label="Otras plagas observadas">
+        <input
+          type="text"
+          placeholder="Si no hay, dejar en blanco"
+          value={data.otras_plagas ?? ''}
+          onChange={e => set('otras_plagas', e.target.value)}
         />
       </Field>
     </div>

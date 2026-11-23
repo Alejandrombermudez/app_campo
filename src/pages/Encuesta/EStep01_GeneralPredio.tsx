@@ -32,6 +32,28 @@ export function EStep01({ data, onChange }: Props) {
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-bosque">§1 Datos Generales</h2>
 
+      {/* Requisito P15 de Corpoamazonia: autorización al inicio, antes de cualquier pregunta. */}
+      <Section title="Autorización de datos personales">
+        <p className="text-sm text-gray-600">
+          Amazonía Emprende recoge estos datos para formular y hacer seguimiento al programa de siembra
+          ante la autoridad ambiental. Se tratan según la Ley 1581 de 2012: la persona puede conocerlos,
+          corregirlos o pedir que se borren.
+        </p>
+        <Field label="¿La persona encuestada autoriza el tratamiento de sus datos personales?">
+          <YesNo
+            val={data.autoriza_tratamiento_datos ?? null}
+            onChange={v => s('autoriza_tratamiento_datos', v)}
+            labelYes="Sí autoriza"
+            labelNo="No autoriza"
+          />
+        </Field>
+        {data.autoriza_tratamiento_datos === false && (
+          <p className="text-sm text-red-700 bg-red-50 rounded-xl p-3">
+            Sin autorización no se deben registrar datos personales de la familia.
+          </p>
+        )}
+      </Section>
+
       <Section title="Identificación de la encuesta">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Encuesta No.">

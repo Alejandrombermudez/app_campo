@@ -39,6 +39,17 @@ function labelKey(key: string): string {
     conflictos_tenencia: 'Conflictos de tenencia', descripcion_conflictos: 'Descripción conflictos',
     restricciones_uso: 'Restricciones de uso', cuales_restricciones: 'Cuáles restricciones',
     otros_riesgos: 'Otros riesgos', observaciones_riesgos: 'Observaciones riesgos',
+    // Requisitos de Corpoamazonia (2026-11-23)
+    interes_participar: 'Interés en participar', conservar_despues_2_anios: 'Conserva después de 2 años',
+    tipo_acuerdo: 'Tipo de acuerdo', tipo_acuerdo_otro: 'Otro acuerdo',
+    especies_regeneracion: 'Especies en la regeneración', foto_especies_url: 'Foto especies',
+    distancia_bosque_m: 'Distancia al bosque (m)', colinda_bosque_ronda: 'Colinda con bosque o ronda',
+    conecta_fragmentos: 'Conecta fragmentos', hay_cerca: 'Hay cerca', estado_cerca: 'Estado de la cerca',
+    tipo_cerca_recomendada: 'Cerca recomendada', hormiga_arriera: 'Hormiga arriera', otras_plagas: 'Otras plagas',
+    muestra_suelo: 'Muestra de suelo', codigo_muestra_suelo: 'Código de muestra',
+    se_puede_mecanizar: 'Se puede mecanizar', motivo_mecanizar: 'Motivo (mecanizar)',
+    vegetacion_competidora: 'Vegetación competidora', pasto_introducido_cual: 'Pasto introducido',
+    vegetacion_competidora_otra: 'Otra vegetación competidora',
   }
   return MAP[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 }

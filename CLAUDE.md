@@ -195,6 +195,22 @@ quedan en los tipos como opcionales para leer lo ya capturado (el Reporte de la 
   de carbono / Ganadería sostenible).
 - `ChkGroup` acepta `exclusiva` («Ninguno»/«Ninguna» desmarca las demás).
 
+## Requisitos de Corpoamazonia — Ley del Árbol (2026-11-23)
+
+Correo de Julie (20-nov) con la matriz «Matriz de requisitos Corpoamazonia – Ley del Árbol (Áreas de Vida)»
+(SharePoint, sitio Leydelrbol › CORPOAMAZONIA › Lineamientos siembra y monitoreo). Se hicieron las 9 filas con
+«¿Cambiar formulario antes de campo? = Sí». Todo JSON, sin SQL; llaves opcionales:
+
+- EB §2 (predio): `interes_participar` (P05), `conservar_despues_2_anios` + `tipo_acuerdo`/`tipo_acuerdo_otro` (P04).
+- EB §3 (por sitio): `especies_regeneracion` + foto `foto_especies_id` → `foto_especies_url` (`<prefijo>_especies`,
+  P11); `distancia_bosque_m`, `colinda_bosque_ronda`, `conecta_fragmentos` (P12); `hay_cerca`, `estado_cerca`,
+  `tipo_cerca_recomendada` (P20); `hormiga_arriera`, `otras_plagas` (P22).
+- EB §4 (por sitio): textura «Franco»; `muestra_suelo` + `codigo_muestra_suelo` (P07); `se_puede_mecanizar` +
+  `motivo_mecanizar`, `vegetacion_competidora` (+ `pasto_introducido_cual`, `vegetacion_competidora_otra`) (P21).
+- ES §1: `autoriza_tratamiento_datos` al inicio (Ley 1581, P15). No bloquea la encuesta: solo avisa.
+- Sin hacer: la lista de especies de SARA en P11 (queda texto libre) y decidir si `inversion_wwf` (ES 64) aplica.
+  Los formularios de siembra, monitoreo de parcelas y mantenimiento (pestaña «Calendario de entregas») están por diseñar.
+
 ## Predios de práctica (capacitación) — `lib/practica.ts`
 
 Dos predios locales, uno por flujo, que `asegurarPracticas()` crea en el inicio si faltan: **Práctica 1 ·

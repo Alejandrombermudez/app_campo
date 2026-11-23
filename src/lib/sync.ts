@@ -454,14 +454,16 @@ export async function syncPendingEvaluaciones(): Promise<{ synced: number; error
         const pf = prefijoFotos(zona)
         const s  = { ...zona.suelo }  as Record<string, unknown>
         const l  = { ...zona.logistica } as Record<string, unknown>
+        const c  = { ...zona.cobertura } as Record<string, unknown>
 
+        if (c['foto_especies_id'])  { c['foto_especies_url']  = photoUrlMap[`${pf}_especies`]  ?? null; delete c['foto_especies_id']  }
         if (s['foto_textura_id'])   { s['foto_textura_url']   = photoUrlMap[`${pf}_textura`]   ?? null; delete s['foto_textura_id']   }
         if (s['foto_drenaje_id'])   { s['foto_drenaje_url']   = photoUrlMap[`${pf}_drenaje`]   ?? null; delete s['foto_drenaje_id']   }
         if (s['foto_pendiente_id']) { s['foto_pendiente_url'] = photoUrlMap[`${pf}_pendiente`] ?? null; delete s['foto_pendiente_id'] }
         if (s['foto_erosion_id'])   { s['foto_erosion_url']   = photoUrlMap[`${pf}_erosion`]   ?? null; delete s['foto_erosion_id']   }
         if (l['foto_via_id'])       { l['foto_via_url']       = photoUrlMap[`${pf}_via`]       ?? null; delete l['foto_via_id']       }
 
-        return { ...zona, suelo: s, logistica: l }
+        return { ...zona, cobertura: c, suelo: s, logistica: l }
       })
 
       // 4b. Merge colaborativo: si ya existe en Supabase, combinar secciones

@@ -8,7 +8,7 @@ import { getPredioIdentidad, type PredioIdentidad } from '../../lib/core'
 // ─── Utilidades ────────────────────────────────────────────────────────────────
 function labelKey(key: string): string {
   const MAP: Record<string, string> = {
-    encuesta_no: 'Nº encuesta', fecha_encuesta: 'Fecha encuesta', encuestador: 'Encuestador',
+    autoriza_tratamiento_datos: 'Autoriza tratamiento de datos', encuesta_no: 'Nº encuesta', fecha_encuesta: 'Fecha encuesta', encuestador: 'Encuestador',
     tipo_encuestado: 'Tipo encuestado', nombre_propietario: 'Nombre propietario',
     contacto: 'Contacto', nombre_finca: 'Nombre finca', departamento: 'Departamento',
     municipio: 'Municipio', vereda: 'Vereda', estrato_paisaje: 'Estrato paisaje',
