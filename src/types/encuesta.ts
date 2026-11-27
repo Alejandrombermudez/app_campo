@@ -67,7 +67,7 @@ export interface EncuestaFamilia {
 export interface EncuestaEconomia {
   ha_total: number | null
   valor_comercial_ha: number | null
-  tendencia_area: string           // incrementado/disminuido
+  tendencia_area: string           // incrementado/mantenido/disminuido
   cambio_area_ha: number | null
   intencion_vender: boolean | null
   causas_venta: string[]

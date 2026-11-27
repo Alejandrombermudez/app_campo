@@ -42,9 +42,15 @@ export function EStep04({ data, onChange }: Props) {
 
       <Section title="Cambios en el área">
         <Field label="En el último año, el área de la finca se ha:">
-          <RadioGrp opts={['Incrementado','Disminuido']} val={data.tendencia_area ?? ''} onChange={v => s('tendencia_area', v)} cols={2} />
+          {/* Una columna: «Incrementado» no cabe en un tercio del ancho de un celular. */}
+          <RadioGrp
+            opts={['Incrementado','Mantenido','Disminuido']}
+            val={data.tendencia_area ?? ''}
+            onChange={v => onChange({ ...data, tendencia_area: v, ...(v === 'Mantenido' ? { cambio_area_ha: null } : {}) })}
+            cols={1}
+          />
         </Field>
-        {data.tendencia_area && (
+        {data.tendencia_area && data.tendencia_area !== 'Mantenido' && (
           <Field label="¿Cuántas hectáreas?">
             <input type="number" step="0.1" min={0} value={data.cambio_area_ha ?? ''} onChange={e => s('cambio_area_ha', e.target.value ? +e.target.value : null)} />
           </Field>
