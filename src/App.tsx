@@ -1,4 +1,4 @@
-import { useEffect, useRef, lazy, Suspense } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Home } from './pages/Home'
 import { EvaluacionPage } from './pages/Evaluacion'
@@ -8,49 +8,34 @@ import { FamiliaPage } from './pages/Familia'
 import { FamiliaDetail } from './pages/Familia/FamiliaDetail'
 import { CampoViewer } from './pages/Ver/CampoViewer'
 import { PredialViewer } from './pages/Ver/PredialViewer'
-import { useOnlineStatus } from './lib/useOnlineStatus'
-import {
-  syncPendingRevisiones,
-  syncPendingDecisionesApoyo,
-  syncAnotacionesPendientes,
-  syncPendingEvaluaciones,
-  syncPendingEncuestas,
-  syncPendingPredios,
-} from './lib/sync'
+import { PrediosPage } from './pages/Predios'
+import { MisRespuestasPage } from './pages/MisRespuestas'
+import { SincronizarPage } from './pages/Sincronizar'
+import { PracticaPage } from './pages/Practica'
+import { Entrada } from './components/ui/Entrada'
+import { sesionActual } from './lib/sesion'
 
 // Leaflet + geoman pesan; solo se cargan al entrar al módulo SIG
 const SigPage = lazy(() => import('./pages/Sig').then(m => ({ default: m.SigPage })))
 const CaracterizacionPage = lazy(() => import('./pages/Sig/Caracterizacion').then(m => ({ default: m.CaracterizacionPage })))
 
-function SyncTrigger() {
-  const online  = useOnlineStatus()
-  const prevRef = useRef(false)
-
-  useEffect(() => {
-    if (online && !prevRef.current) {
-      const timer = setTimeout(async () => {
-        // Revisiones primero: corrigen geo.zonas, de las que depende lo demás
-        await syncPendingRevisiones()
-        syncAnotacionesPendientes()
-        syncPendingDecisionesApoyo()
-        syncPendingEvaluaciones()
-        syncPendingEncuestas()
-        syncPendingPredios()
-      }, 2000)
-      return () => clearTimeout(timer)
-    }
-    prevRef.current = online
-  }, [online])
-
-  return null
-}
+// Ya no se sube nada solo al volver la señal (2026-12-03, pedido del usuario):
+// cada quien elige qué sincronizar en «Sincronizar». Lo que no se sube sigue en
+// el celular.
 
 export default function App() {
+  // Entrada con nombre + PIN; la sesión no se cierra en este celular.
+  const [sesion, setSesion] = useState(sesionActual)
+  if (!sesion) return <Entrada onEntro={setSesion} />
+
   return (
     <BrowserRouter>
-      <SyncTrigger />
       <Routes>
         <Route path="/"                 element={<Home />} />
+        <Route path="/predios/:grupo"   element={<PrediosPage />} />
+        <Route path="/mis-respuestas"   element={<MisRespuestasPage />} />
+        <Route path="/sincronizar"      element={<SincronizarPage />} />
+        <Route path="/practica"         element={<PracticaPage />} />
         {/* Familia (nuevo flujo padre-hijos) */}
         <Route path="/familia/nueva"        element={<FamiliaPage />} />
         <Route path="/familia/:id/editar"   element={<FamiliaPage />} />

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ClipboardList, BarChart2, ChevronRight, CheckCircle, Clock, AlertCircle, Loader2, Pencil, Satellite, RotateCcw } from 'lucide-react'
+import { ClipboardList, BarChart2, Loader2, Info, Satellite, RotateCcw, Eye } from 'lucide-react'
+import { Pantalla, Fila, Etiqueta } from '../../components/ui/Simple'
+import { esPriorizado } from '../../lib/priorizados'
 import { db } from '../../db/schema'
 import type { FamiliaRecord } from '../../types/familia'
 import type { EvaluacionRecord } from '../../types/evaluacion'
@@ -9,7 +11,7 @@ import { abrirEvaluacion } from '../../lib/evaluacion'
 import type { EncuestaPredialRecord, CultivoRow } from '../../types/encuesta'
 import type { RevisionRecord } from '../../types/revision'
 import { zonasActivas, zonasVigentes, limitesVigentes } from '../../lib/geo'
-import { buscarDiligenciamientoPropio } from '../../lib/core'
+import { buscarRemotas, descargar, porcentaje, type Remota } from '../../lib/respuestas'
 import { ActualizarSigCard } from '../../components/ui/ActualizarSig'
 import { reiniciarPractica, tipoPractica } from '../../lib/practica'
 
@@ -22,24 +24,6 @@ const EVAL_STEPS_TOTAL = 5
 const ENC_STEPS_TOTAL = 8
 
 type FormStatus = 'pendiente' | 'en_curso' | 'completo'
-
-function StatusBadge({ status }: { status: FormStatus }) {
-  if (status === 'completo') return (
-    <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">
-      <CheckCircle size={11} /> Completo
-    </span>
-  )
-  if (status === 'en_curso') return (
-    <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">
-      <Clock size={11} /> En curso
-    </span>
-  )
-  return (
-    <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
-      <AlertCircle size={11} /> Pendiente
-    </span>
-  )
-}
 
 // ─── Componente principal ─────────────────────────────────────────────────────
 export function FamiliaDetail() {
@@ -94,6 +78,20 @@ export function FamiliaDetail() {
 
   useEffect(() => { cargar() }, [cargar])
 
+  // Lo que ya está en la nube de este predio (para decir «en la nube: 82%» y
+  // poder verlo). Solo con señal; sin ella no se muestra nada.
+  const [nube, setNube] = useState<{ enc?: Remota; ev?: Remota }>({})
+  const predioCore = familia?.es_practica ? null : familia?.predio_core_id
+  useEffect(() => {
+    if (!predioCore || !navigator.onLine) return
+    let vivo = true
+    Promise.all([
+      buscarRemotas('familias', predioCore).catch(() => []),
+      buscarRemotas('evaluaciones_campo', predioCore).catch(() => []),
+    ]).then(([e, v]) => { if (vivo) setNube({ enc: e[0], ev: v[0] }) })
+    return () => { vivo = false }
+  }, [predioCore])
+
   // Zonas que se evaluarán en terreno: las del SIG + correcciones locales
   // (módulo SIG), sin las descartadas.
   const activas = familia ? zonasActivas(familia, revisiones) : []
@@ -110,20 +108,14 @@ export function FamiliaDetail() {
 
   // ─── Abrir / crear evaluación de campo ──────────────────────────────────────
   // Los sitios NO se inventan aquí: son los vigentes del SIG con lo que campo
-  // haya hecho encima, y se caracterizan desde el editor SIG. El formulario
-  // general (identificación, cartografía social, riesgos, firmas) se puede
-  // llenar aunque todavía no haya sitios.
+  // haya hecho encima, y se caracterizan desde el editor SIG. Si ya hay una
+  // evaluación del predio en la nube, abrirEvaluacion la descarga y sigue esa.
   async function openCampo() {
     if (!familia || creating) return
     setCreating(true)
     try {
       const r = await abrirEvaluacion(familia, revisiones)
-      if (!r.ok) {
-        const userName = localStorage.getItem('ae_campo_user') ?? ''
-        alert(`Ya registraste una Evaluación de Campo para "${familia.nombre_predio}" con el nombre "${userName}". No se puede crear otra — la puedes consultar en la pestaña "Todos".`)
-        navigate(`/ver/campo/${r.yaRegistrada.id}`)
-        return
-      }
+      if (!r.ok) { alert(r.error); return }
       navigate(`/evaluacion/${r.evaluacion.local_id}`)
     } finally {
       setCreating(false)
@@ -131,6 +123,8 @@ export function FamiliaDetail() {
   }
 
   // ─── Abrir / crear encuesta predial ─────────────────────────────────────────
+  // Una por predio: si ya hay una en la nube (de quien sea), se descarga y se
+  // sigue esa. Sin señal se crea aquí y al sincronizar se sube sobre la que haya.
   async function openPredial() {
     if (!familia || creating) return
     setCreating(true)
@@ -139,12 +133,12 @@ export function FamiliaDetail() {
         .where('familia_local_id').equals(familia.local_id).first()
       if (existing) { navigate(`/encuesta/${existing.local_id}`); return }
 
-      if (familia.predio_core_id && !familia.es_practica) {
-        const userName = localStorage.getItem('ae_campo_user') ?? ''
-        const propio = await buscarDiligenciamientoPropio('familias', familia.predio_core_id, userName)
-        if (propio) {
-          alert(`Ya registraste una Encuesta Predial para "${familia.nombre_predio}" con el nombre "${userName}". No se puede crear otra — la puedes consultar en la pestaña "Todos".`)
-          navigate(`/ver/predial/${propio.id}`)
+      if (familia.predio_core_id && !familia.es_practica && navigator.onLine) {
+        const remota = (await buscarRemotas('familias', familia.predio_core_id).catch(() => []))[0]
+        if (remota) {
+          const d = await descargar(remota)
+          if (!d.ok) { alert(d.error); return }
+          navigate(`/encuesta/${d.local_id}`)
           return
         }
       }
@@ -217,139 +211,84 @@ export function FamiliaDetail() {
     : predialEnc.step_completed >= ENC_STEPS_TOTAL - 1 ? 'completo'
     : 'en_curso'
 
+  const pendientes = revisiones.filter(r => r.sync_status !== 'synced').length
+  const textoEstado = (st: FormStatus, local?: { sync_status: string }) =>
+    st === 'pendiente' ? 'Sin empezar en este celular'
+      : `${st === 'completo' ? 'Completa' : 'En curso'}${local && local.sync_status !== 'synced' ? ' · por sincronizar' : ''}`
+  const enNube = (r?: Remota) => r ? `En la nube: ${porcentaje(r.avance) ?? 0}%` : null
+
   return (
-    <div className="min-h-screen flex flex-col bg-transparent">
-
-      {/* Header */}
-      <header className="cabecera rounded-b-3xl px-3 pt-[max(env(safe-area-inset-top),0.75rem)] pb-4 flex items-center gap-3">
-        <button onClick={() => navigate('/')} className="boton-mapa vidrio-oscuro !w-11 !h-11" aria-label="Volver">
-          <ArrowLeft size={20} />
+    <Pantalla
+      titulo={familia.nombre_predio || 'Predio'}
+      subtitulo={`${familia.nombre_propietario}${familia.municipio ? ` · ${familia.municipio}` : ''}${familia.vereda ? ` · ${familia.vereda}` : ''}`}
+      volver={familia.es_practica ? '/practica' : esPriorizado(familia.predio_core_id) ? '/predios/priorizados' : '/predios/otros'}
+      derecha={
+        <button onClick={() => navigate(`/familia/${familia.local_id}/editar`)} aria-label="Ver la ficha del predio"
+          className="w-11 h-11 rounded-full flex items-center justify-center text-gray-600 active:bg-gray-100 shrink-0">
+          <Info size={20} />
         </button>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-xl leading-tight truncate">{familia.nombre_predio || 'Predio'}</h1>
-          <p className="text-xs opacity-80">
-            {familia.municipio}{familia.vereda && ` · ${familia.vereda}`}
+      }
+    >
+      {familia.es_practica && (
+        <div className="rounded-2xl border border-gray-300 bg-white px-4 py-3 text-[13px] text-gray-700">
+          <p>
+            <strong>Predio de práctica.</strong>{' '}
+            {tipoPractica(familia) === 'campo_primero'
+              ? 'Aquí se ensaya «campo primero»: dibujar el límite del predio y los sitios de siembra, con la capa de apoyo como guía.'
+              : 'Aquí se ensaya verificar la propuesta del SIG: confirmar, corregir o descartar cada sitio y revisar el límite.'}
+            {' '}Nada de lo que se haga aquí se sube ni aparece en otra parte.
           </p>
+          <button onClick={empezarDeNuevo} className="boton boton-vidrio !min-h-10 !px-3.5 !text-sm mt-2.5">
+            <RotateCcw size={15} /> Empezar de nuevo
+          </button>
         </div>
-        <button
-          onClick={() => navigate(`/familia/${familia.local_id}/editar`)}
-          className="boton-mapa vidrio-oscuro !w-11 !h-11"
-          title="Ver la ficha del predio" aria-label="Ver la ficha del predio"
-        >
-          <Pencil size={18} />
-        </button>
-      </header>
+      )}
 
-      <main className="flex-1 px-4 py-5 space-y-4">
+      {campoPrimero && (
+        <p className="text-[13px] text-gray-700 bg-white border border-gray-200 rounded-2xl px-4 py-3">
+          <strong>Campo primero:</strong> en esta visita se delimita el predio y se dibujan los sitios de siembra en el mapa.
+          Después, la evaluación de esos sitios y la encuesta.
+        </p>
+      )}
 
-        {familia.es_practica && (
-          <div className="rounded-2xl border border-purple-200 bg-purple-50 px-4 py-3 text-[13px] text-purple-900">
-            <p>
-              <strong>Predio de práctica.</strong>{' '}
-              {tipoPractica(familia) === 'campo_primero'
-                ? 'Aquí se ensaya «campo primero»: dibujar el límite del predio y los sitios de siembra, con la capa de apoyo como guía.'
-                : 'Aquí se ensaya verificar la propuesta del SIG: confirmar, corregir o descartar cada sitio y revisar el límite.'}
-              {' '}Nada de lo que se haga aquí se sube: se queda en este celular.
-            </p>
-            <button onClick={empezarDeNuevo} className="boton boton-vidrio !min-h-10 !px-3.5 !text-sm mt-2.5">
-              <RotateCcw size={15} /> Empezar de nuevo
-            </button>
-          </div>
-        )}
+      {/* Traer del SIG el límite del predio y las zonas como están hoy */}
+      <ActualizarSigCard familia={familia} onActualizado={cargar} />
 
-        {/* Resumen de la familia */}
-        <div className="tarjeta px-4 py-4 space-y-1">
-          {campoPrimero && (
-            <p className="text-[13px] text-amber-900 bg-amber-100 border border-amber-200 rounded-2xl px-3 py-2 mb-2">
-              <strong>Campo primero:</strong> en esta visita se delimita el predio y se dibujan los sitios de siembra (Módulo SIG).
-              Después, la evaluación de esos sitios y la encuesta, como siempre.
-            </p>
-          )}
-          <h2 className="text-xl text-gray-900">{familia.nombre_predio}</h2>
-          <p className="text-sm text-gray-600">{familia.nombre_propietario}</p>
-          <p className="text-xs text-gray-400">
-            {familia.municipio}{familia.vereda && ` · ${familia.vereda}`}
-            {familia.fecha && ` · ${new Date(familia.fecha + 'T00:00:00').toLocaleDateString('es-CO')}`}
-          </p>
-          <p className="text-xs text-gray-400">
-            {activas.length} zona{activas.length !== 1 ? 's' : ''} de campo vigente{activas.length !== 1 ? 's' : ''}
-            {familia.created_by && ` · Creado por ${familia.created_by}`}
-          </p>
+      <Fila
+        icono={<Satellite size={20} />}
+        titulo="Mapa del predio"
+        detalle={`${nLimites ? 'Con límite' : 'Sin límite'} · ${activas.length} sitio${activas.length !== 1 ? 's' : ''} de siembra${pendientes ? ` · ${pendientes} cambio(s) por sincronizar` : ''}`}
+        onClick={() => navigate(`/sig/${familia.local_id}`)}
+      />
+
+      <Fila
+        icono={creating ? <Loader2 size={20} className="animate-spin" /> : <ClipboardList size={20} />}
+        titulo="Evaluación de campo"
+        detalle={activas.length === 0
+          ? 'Formulario del predio · los sitios se ven en el mapa'
+          : `${sitiosCaracterizados} de ${activas.length} sitio${activas.length > 1 ? 's' : ''} caracterizado${activas.length > 1 ? 's' : ''}`}
+        extra={<><Etiqueta tono={campoStatus === 'completo' ? 'listo' : 'neutro'}>{textoEstado(campoStatus, campoEval)}</Etiqueta>
+          {enNube(nube.ev) && <Etiqueta>{enNube(nube.ev)}</Etiqueta>}</>}
+        onClick={openCampo}
+        disabled={creating}
+      />
+
+      <Fila
+        icono={creating ? <Loader2 size={20} className="animate-spin" /> : <BarChart2 size={20} />}
+        titulo="Encuesta socioeconómica"
+        detalle="8 secciones"
+        extra={<><Etiqueta tono={predialStatus === 'completo' ? 'listo' : 'neutro'}>{textoEstado(predialStatus, predialEnc)}</Etiqueta>
+          {enNube(nube.enc) && <Etiqueta>{enNube(nube.enc)}</Etiqueta>}</>}
+        onClick={openPredial}
+        disabled={creating}
+      />
+
+      {(nube.enc || nube.ev) && (
+        <div className="flex gap-2 pt-1">
+          {nube.ev && <button onClick={() => navigate(`/ver/campo/${nube.ev!.id}`)} className="boton boton-vidrio flex-1 !min-h-11 !text-sm"><Eye size={16} /> Ver evaluación</button>}
+          {nube.enc && <button onClick={() => navigate(`/ver/predial/${nube.enc!.id}`)} className="boton boton-vidrio flex-1 !min-h-11 !text-sm"><Eye size={16} /> Ver encuesta</button>}
         </div>
-
-        {/* Traer del SIG el límite del predio y las zonas como están hoy */}
-        <ActualizarSigCard familia={familia} onActualizado={cargar} />
-
-        {/* Formularios hijos */}
-        <p className="rotulo px-1">En esta visita</p>
-
-        {/* Módulo SIG — mapa, geolocalización y corrección de zonas */}
-        <button
-          onClick={() => navigate(`/sig/${familia.local_id}`)}
-          className="tarjeta w-full px-4 py-4 flex items-center gap-3 active:scale-[0.99] transition-transform"
-        >
-          <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center flex-shrink-0">
-            <Satellite size={20} className="text-teal-600" />
-          </div>
-          <div className="flex-1 text-left min-w-0">
-            <p className="text-sm font-semibold text-gray-800">Módulo SIG</p>
-            <p className="text-xs text-gray-500 mb-1">
-              {campoPrimero
-                ? 'Delimitar el predio y dibujar los sitios de siembra'
-                : 'Mapa satelital · GPS a las zonas · corregir límites'}
-            </p>
-            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-medium">
-              {nLimites ? 'Con límite' : 'Sin límite'} · {activas.length} zona{activas.length !== 1 ? 's' : ''} de siembra
-              {revisiones.filter(r => r.sync_status !== 'synced').length > 0 &&
-                ` · ${revisiones.filter(r => r.sync_status !== 'synced').length} cambio(s) por sincronizar`}
-            </span>
-          </div>
-          <ChevronRight size={18} className="text-gray-300 flex-shrink-0" />
-        </button>
-
-        {/* Evaluación de Campo */}
-        <button
-          onClick={openCampo}
-          disabled={creating}
-          className="tarjeta w-full px-4 py-4 flex items-center gap-3 active:scale-[0.99] transition-transform disabled:opacity-60"
-        >
-          <div className="w-10 h-10 rounded-xl bg-bosque/10 flex items-center justify-center flex-shrink-0">
-            {creating
-              ? <Loader2 size={20} className="text-bosque animate-spin" />
-              : <ClipboardList size={20} className="text-bosque" />}
-          </div>
-          <div className="flex-1 text-left min-w-0">
-            <p className="text-sm font-semibold text-gray-800">Evaluación de Campo</p>
-            <p className="text-xs text-gray-500 mb-1">
-              {activas.length === 0
-                ? (campoPrimero ? 'Formulario del predio · los sitios se dibujan en el Módulo SIG' : 'Formulario del predio · sin sitios activos en el Módulo SIG')
-                : `AE-CAMPO-001 · ${sitiosCaracterizados} de ${activas.length} sitio${activas.length > 1 ? 's' : ''} caracterizado${activas.length > 1 ? 's' : ''} (en el Módulo SIG)`}
-            </p>
-            <StatusBadge status={campoStatus} />
-          </div>
-          <ChevronRight size={18} className="text-gray-300 flex-shrink-0" />
-        </button>
-
-        {/* Encuesta Predial */}
-        <button
-          onClick={openPredial}
-          disabled={creating}
-          className="tarjeta w-full px-4 py-4 flex items-center gap-3 active:scale-[0.99] transition-transform disabled:opacity-60"
-        >
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
-            {creating
-              ? <Loader2 size={20} className="text-emerald-600 animate-spin" />
-              : <BarChart2 size={20} className="text-emerald-600" />}
-          </div>
-          <div className="flex-1 text-left min-w-0">
-            <p className="text-sm font-semibold text-gray-800">Encuesta Predial</p>
-            <p className="text-xs text-gray-500 mb-1">Caracterización · 8 secciones</p>
-            <StatusBadge status={predialStatus} />
-          </div>
-          <ChevronRight size={18} className="text-gray-300 flex-shrink-0" />
-        </button>
-
-      </main>
-    </div>
+      )}
+    </Pantalla>
   )
 }

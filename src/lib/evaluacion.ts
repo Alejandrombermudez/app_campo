@@ -4,7 +4,8 @@ import type { RevisionRecord } from '../types/revision'
 import type { EvaluacionRecord } from '../types/evaluacion'
 import { reconciliarZonas } from '../types/evaluacion'
 import { zonasVigentes } from './geo'
-import { buscarDiligenciamientoPropio, getPredioHabilitadoCache } from './core'
+import { getPredioHabilitadoCache } from './core'
+import { buscarRemotas, descargar } from './respuestas'
 import { hoyLocal } from './fecha'
 
 /**
@@ -19,7 +20,7 @@ import { hoyLocal } from './fecha'
  */
 export type ResultadoEvaluacion =
   | { ok: true; evaluacion: EvaluacionRecord }
-  | { ok: false; yaRegistrada: { id: string } }
+  | { ok: false; error: string }
 
 // Una apertura en curso por predio: dos llamadas casi juntas (un doble toque, o
 // React montando dos veces en desarrollo) creaban dos evaluaciones del mismo
@@ -40,11 +41,18 @@ async function abrir(familia: FamiliaRecord, revisiones: RevisionRecord[]): Prom
 
   const usuario = localStorage.getItem('ae_campo_user') ?? ''
 
-  // La misma persona no diligencia dos veces el mismo predio, aunque no quede
-  // rastro local (otro celular, reinstalación): se mira lo ya sincronizado.
-  if (familia.predio_core_id && !familia.es_practica) {
-    const propia = await buscarDiligenciamientoPropio('evaluaciones_campo', familia.predio_core_id, usuario)
-    if (propia) return { ok: false, yaRegistrada: propia }
+  // Una evaluación por predio (2026-12-03): si ya hay una en la nube —de quien
+  // sea, desde otro celular o antes de reinstalar— se descarga esa y se sigue
+  // llenando, en vez de crear otra. Sin señal se crea aquí y, al sincronizar,
+  // se sube sobre la que haya (ver syncPendingEvaluaciones).
+  if (familia.predio_core_id && !familia.es_practica && navigator.onLine) {
+    const remota = (await buscarRemotas('evaluaciones_campo', familia.predio_core_id).catch(() => []))[0]
+    if (remota) {
+      const d = await descargar(remota)
+      if (!d.ok) return d
+      const bajada = await db.evaluaciones.where('local_id').equals(d.local_id).first()
+      if (bajada) return { ok: true, evaluacion: await reconciliar(bajada, familia, revisiones) }
+    }
   }
 
   const ph = familia.predio_core_id ? await getPredioHabilitadoCache(familia.predio_core_id) : undefined

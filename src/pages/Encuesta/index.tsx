@@ -89,11 +89,14 @@ export function EncuestaPage() {
     }))
   }
 
+  // Todo guardado queda por subir (2026-12-03): antes solo el último paso marcaba
+  // pendiente, y lo corregido en un paso del medio de una ya subida no subía nunca.
   async function saveAndNext() {
     setSaving(true)
     const updated: EncuestaPredialRecord = {
       ...ev,
       step_completed: Math.max(ev.step_completed, stepIdx),
+      sync_status: 'pending', sync_error: null,
       updated_at:     new Date().toISOString(),
     }
     try {
@@ -118,7 +121,7 @@ export function EncuestaPage() {
   async function saveAndBack() {
     setSaving(true)
     try {
-      if (ev.id) await db.encuestas.put({ ...ev, updated_at: new Date().toISOString() })
+      if (ev.id) await db.encuestas.put({ ...ev, sync_status: 'pending', sync_error: null, updated_at: new Date().toISOString() })
       setStepIdx(i => Math.max(0, i - 1))
     } finally {
       setSaving(false)

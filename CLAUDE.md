@@ -1,6 +1,6 @@
 # app_campo — PWA de Campo (productiva)
 
-React + Vite + TypeScript + Dexie (offline-first) + Supabase anon (sin login). Es la app **productiva**
+React + Vite + TypeScript + Dexie (offline-first) + Supabase anon (entrada con nombre + PIN desde el 2026-12-03; los datos siguen con la key anon). Es la app **productiva**
 de la etapa Campo del proceso de Siembra/Restauración. Reemplazó a [`familias-res/`](../familias-res/CLAUDE.md),
 que fue la prueba de concepto y quedó desactualizada.
 
@@ -35,6 +35,40 @@ capas o no hay decisiones: la app sigue sin ellas.
 
 Tres módulos por predio: **SIG** (verificar/corregir zonas de siembra en terreno, SIG II) · **Evaluación de Campo**
 (AE-CAMPO-001) · **Encuesta Predial** (socioeconómica).
+
+## Rediseño del 2026-12-03 — entrada, inicio y sincronización (pedido del usuario)
+
+«Más organizada, botones sencillos, sin tanto verde, como la app de vehículos; entre menos botones mejor».
+Publicado el 2026-12-03, después de correr `migration_campo_usuarios.sql` (verificada por REST ese día).
+
+- **Entrada** (`components/ui/Entrada.tsx`, `lib/sesion.ts`): nombre de una lista + PIN de 4 números contra
+  `siembra.campo_usuarios_lista()` / `campo_entrar()` (`../Intranet-AE/docs/sql/migration_campo_usuarios.sql`,
+  bcrypt, 5 errados → 5 min). **La primera vez cada uno crea su PIN** (la lista trae `tiene_pin`; sin PIN, el que
+  manda queda como suyo), a pedido del usuario: administración no reparte PIN. Si la lista estaba vieja y el PIN ya
+  existía, la pantalla pasa a pedir ese. Olvido: `pin_hash = NULL` (crea otro) o `siembra.campo_pin_temporal` (solo
+  editor SQL, de una sola vez). La sesión **no se cierra** en ese celular (`ae_campo_sesion`); `ae_campo_user` sigue siendo el nombre
+  que leen los formularios. Los nombres son los que ya estaban en `created_by` («Víctor Calderón», «Oscar Esteban Losada
+  Quintero», con alias «Oscar Losada»). No protege los datos: identifica quién llena.
+- **Inicio** (`pages/Home.tsx`): «Priorizados para Ley del Árbol» (los 27 de `lib/priorizados.ts`, copia manual de
+  `PRIORIZADOS_EXCEL` de la intranet, en el orden del Excel), «Otros predios», «Mis respuestas», «Sincronizar». Piezas
+  en `components/ui/Simple.tsx` (blanco, borde, texto oscuro; el verde solo para una acción principal).
+- **Práctica** solo en `/practica` (enlace «Practicar»): `asegurarPracticas` ya no corre en el inicio y los predios de
+  práctica no aparecen en listas, en Mis respuestas ni en Sincronizar.
+- **Mis respuestas** (`pages/MisRespuestas.tsx`, `lib/respuestas.ts`) reemplaza «Todos» y «Estadísticas» (y sus
+  botones de borrar en la nube): solo lo que subió quien entró (nombre + alias), con el % de `lib/avance.ts` (copia de
+  `Intranet-AE/lib/avance-encuestas.ts`). **Ver** o **Descargar**: descargar deja la misma encuesta/evaluación en los
+  formularios con su `supabase_id`; al sincronizar se actualiza esa, no nace otra. Las firmas y fotos ya subidas no
+  bajan, pero tampoco se borran al subir.
+- **Una encuesta y una evaluación por predio**: al abrir el formulario, si ya hay una en la nube (de cualquiera) se
+  descarga esa (`abrirEvaluacion`, `FamiliaDetail.openPredial`). Sin señal se crea aquí y **al sincronizar se sube sobre
+  la que haya** (`remotaDelPredio` en `sync.ts`), juntando respuestas. Al actualizar no se cambia `created_by`.
+- **Sincronizar** (`pages/Sincronizar.tsx`, `lib/sincronizar.ts`, `lib/pendientes.ts`): casilla por predio + «Sincronizar
+  todo» (este también sube los registros viejos sin predio). **Ya no se sube nada solo al volver la señal** (salió
+  `SyncTrigger`). Los `syncPending*` aceptan `soloFamilias`.
+- **Arreglo de paso**: guardar cualquier paso de la encuesta o la evaluación la deja `pending`. Antes solo el último paso
+  lo hacía, así que lo corregido en un paso del medio de una ya subida no subía nunca.
+- `manual/servidor_manual.mjs` ya responde la entrada (Ana Prueba crea su PIN; Otra Persona: 1234, y 1111 es temporal) y guarda familias/evaluaciones en
+  memoria. **El manual PDF quedó desactualizado**: hay que rehacer las capturas.
 
 ## Cómo lee/escribe datos (sin login, anon)
 

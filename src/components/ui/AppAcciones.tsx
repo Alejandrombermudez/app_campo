@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, RefreshCw, CheckCircle2, ArrowUpCircle } from 'lucide-react'
+import { Download, RefreshCw, ArrowUpCircle } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useInstallPrompt } from '../../lib/useInstallPrompt'
 import { InstallBanner } from './InstallBanner'
@@ -46,28 +46,28 @@ export function AppAcciones() {
     else setInstrucciones(v => !v)
   }
 
+  // Sencillo (2026-12-03): el aviso de versión nueva cuando la hay; si no, dos
+  // enlaces discretos. Sin botones grandes en el inicio.
   return (
-    <div className="mx-4 mt-3 space-y-2.5">
+    <div className="space-y-2.5">
       {hayNueva && (
-        <div className="rounded-2xl bg-ambar/25 border border-ambar/60 px-4 py-3 flex items-center gap-3">
+        <div className="rounded-2xl bg-white border-2 border-ambar px-4 py-3 flex items-center gap-3">
           <ArrowUpCircle size={22} className="text-ambar-oscuro shrink-0" />
           <p className="flex-1 text-sm text-gray-900"><strong>Hay una versión nueva.</strong> Guarda lo que estés llenando y actualiza.</p>
           <button onClick={() => updateServiceWorker(true)} className="boton boton-ambar !min-h-11 !px-4 !text-sm">Actualizar</button>
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
-        {isInstalled ? (
-          <div className="tarjeta px-3 py-2.5 flex items-center justify-center gap-2 text-sm text-emerald-800 font-semibold">
-            <CheckCircle2 size={17} /> App instalada
-          </div>
-        ) : (
-          <button onClick={instalar} className="boton boton-bosque !min-h-12 !text-sm"><Download size={17} /> Instalar app</button>
+      <div className="flex items-center justify-center gap-6 text-sm text-gray-600">
+        {!isInstalled && (
+          <button onClick={instalar} className="flex items-center gap-1.5 py-2 underline underline-offset-4"><Download size={15} /> Instalar app</button>
         )}
-        <button onClick={buscar} disabled={buscando} className="boton boton-vidrio !min-h-12 !text-sm">
-          <RefreshCw size={16} className={buscando ? 'animate-spin' : ''} />
-          {hayNueva ? 'Actualizar ahora' : buscando ? 'Buscando…' : 'Buscar actualización'}
-        </button>
+        {!hayNueva && (
+          <button onClick={buscar} disabled={buscando} className="flex items-center gap-1.5 py-2 underline underline-offset-4">
+            <RefreshCw size={15} className={buscando ? 'animate-spin' : ''} />
+            {buscando ? 'Buscando…' : 'Buscar actualización'}
+          </button>
+        )}
       </div>
       {aviso && !hayNueva && <p className="text-xs text-gray-600 text-center">{aviso}</p>}
 

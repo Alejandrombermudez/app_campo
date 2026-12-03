@@ -56,7 +56,7 @@ export function CaracterizacionPage() {
       if (f) {
         const r = await abrirEvaluacion(f, revs)
         if (r.ok) setEv(r.evaluacion)
-        else setYaRegistrada(r.yaRegistrada.id)
+        else setYaRegistrada(r.error)
       }
       setCargado(true)
     })()
@@ -111,8 +111,7 @@ export function CaracterizacionPage() {
 
   if (yaRegistrada) return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-gray-700 px-8 text-center">
-      <p className="text-base">Ya registraste una evaluación de este predio desde otro celular con tu nombre. Se puede consultar, pero no se crea otra.</p>
-      <button onClick={() => navigate(`/ver/campo/${yaRegistrada}`)} className="boton boton-bosque">Ver la evaluación</button>
+      <p className="text-base">{yaRegistrada}</p>
       <button onClick={volver} className="boton boton-vidrio">Volver al mapa</button>
     </div>
   )

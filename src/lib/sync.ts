@@ -5,9 +5,20 @@ import { prefijoFotos, vincularZonaNueva } from '../types/evaluacion'
 import { tipoRevision, type RevisionRecord } from '../types/revision'
 import { normalizarProyecto } from './proyectos'
 import type { CultivoRow, EncuestaPredialRecord } from '../types/encuesta'
+import { buscarRemotas } from './respuestas'
 
 function encTable()     { return supabase.schema('siembra').from('familias') }
 function predioTable()  { return supabase.schema('siembra').from('evaluaciones_campo') }
+
+/**
+ * La que ya está en la nube para ese predio (de cualquiera), sin contar la propia
+ * (`local_id`). Si hay varias, la que tiene más respondido. null si no hay o si
+ * la consulta falla: entonces se sube como nueva, como siempre.
+ */
+async function remotaDelPredio(tabla: 'familias' | 'evaluaciones_campo', predioId: string, localId: string): Promise<string | null> {
+  const r = await buscarRemotas(tabla, predioId).catch(() => [])
+  return r.find(x => x.local_id !== localId)?.id ?? null
+}
 
 // ─── Predio de práctica (capacitación): nunca debe tocar Supabase ────────────
 // Los registros ligados a una familia es_practica se marcan 'synced' local-
@@ -17,6 +28,11 @@ async function esFamiliaDePractica(familiaLocalId: string | null | undefined): P
   if (!familiaLocalId) return false
   const fam = await db.familias.where('local_id').equals(familiaLocalId).first()
   return fam?.es_practica === true
+}
+
+/** Sincronizar solo algunos predios (pantalla «Sincronizar»): sin filtro, todos. */
+function entra(soloFamilias: Set<string> | undefined, familiaLocalId: string | null | undefined): boolean {
+  return !soloFamilias || (!!familiaLocalId && soloFamilias.has(familiaLocalId))
 }
 
 // ─── Helpers de merge colaborativo ────────────────────────────────────────────
@@ -199,12 +215,12 @@ async function vincularEvaluacionZonaNueva(
 
 // ─── Sincronizar revisiones de zonas (SIG II) → RPC geo.revisar_zona ─────────
 // Idempotente: el RPC ignora local_id repetidos, así que reintentar es seguro.
-export async function syncPendingRevisiones(): Promise<{ synced: number; errors: number }> {
+export async function syncPendingRevisiones(soloFamilias?: Set<string>): Promise<{ synced: number; errors: number }> {
   if (!navigator.onLine) return { synced: 0, errors: 0 }
 
-  const pending = await db.revisiones
+  const pending = (await db.revisiones
     .where('sync_status').anyOf(['pending', 'error'])
-    .toArray()
+    .toArray()).filter(r => entra(soloFamilias, r.familia_local_id))
 
   let synced = 0, errors = 0
   const familiasTocadas = new Set<string>()
@@ -364,9 +380,10 @@ export async function syncAnotacionesPendientes(): Promise<{ synced: number; err
 // ─── Áreas de la capa de apoyo rechazadas en campo → RPC geo.revisar_capa_apoyo ─
 // Idempotente por local_id. Si la BD no tiene migration_sitios_proyecto.sql, el
 // rechazo queda en el celular con el aviso y se reintenta (no se pierde).
-export async function syncPendingDecisionesApoyo(): Promise<{ synced: number; errors: number }> {
+export async function syncPendingDecisionesApoyo(soloFamilias?: Set<string>): Promise<{ synced: number; errors: number }> {
   if (!navigator.onLine) return { synced: 0, errors: 0 }
-  const pendientes = await db.decisionesApoyo.where('sync_status').anyOf(['pending', 'error']).toArray()
+  const pendientes = (await db.decisionesApoyo.where('sync_status').anyOf(['pending', 'error']).toArray())
+    .filter(d => entra(soloFamilias, d.familia_local_id))
   let synced = 0, errors = 0
   for (const d of pendientes) {
     try {
@@ -402,12 +419,12 @@ export async function syncPendingDecisionesApoyo(): Promise<{ synced: number; er
 }
 
 // ─── Sincronizar evaluaciones pendientes → Supabase ──────────────────────────
-export async function syncPendingEvaluaciones(): Promise<{ synced: number; errors: number }> {
+export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promise<{ synced: number; errors: number }> {
   if (!navigator.onLine) return { synced: 0, errors: 0 }
 
-  const pending = await db.evaluaciones
+  const pending = (await db.evaluaciones
     .where('sync_status').anyOf(['pending', 'error'])
-    .toArray()
+    .toArray()).filter(e => entra(soloFamilias, e.familia_local_id))
 
   let synced = 0, errors = 0
 
@@ -472,6 +489,18 @@ export async function syncPendingEvaluaciones(): Promise<{ synced: number; error
       let seccion_2 = ev.seccion_2 as Record<string, unknown>
       let seccion_6 = ev.seccion_6 as Record<string, unknown>
 
+      // Una evaluación por predio (2026-12-03): si este celular la creó sin saber que
+      // ya había una en la nube (sin señal al abrirla, o la empezó el compañero),
+      // se sube SOBRE esa en vez de crear otra. Así nacieron las tres de Las Brisas #2.
+      if (!ev.supabase_id && ev.familia_local_id) {
+        const fam = await db.familias.where('local_id').equals(ev.familia_local_id).first()
+        const existente = fam?.predio_core_id ? await remotaDelPredio('evaluaciones_campo', fam.predio_core_id, ev.local_id) : null
+        if (existente) {
+          ev.supabase_id = existente
+          await db.evaluaciones.update(ev.id!, { supabase_id: existente })
+        }
+      }
+
       let finalStepCompleted = ev.step_completed
       if (ev.supabase_id) {
         const { data: remote } = await evalTable()
@@ -534,8 +563,13 @@ export async function syncPendingEvaluaciones(): Promise<{ synced: number; error
       // Si el registro fue importado (supabase_id conocido) → actualizar por ID remoto.
       // Si es nuevo (creado en este dispositivo) → insertar vía upsert por local_id.
       // Esto evita crear registros duplicados cuando dos personas sincronizan el mismo predio.
+      // Al actualizar una que ya existe: el autor es quien la empezó (si la sigue el
+      // compañero, no se le cambia el nombre), y una firma que este celular no tiene
+      // —la evaluación se descargó de la nube— no borra la que ya está subida.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { local_id: _lid, ...updatePayload } = payload
+      const { local_id: _lid, created_by: _autor, ...actualizar } = payload
+      const updatePayload: Record<string, unknown> = { ...actualizar }
+      for (const k of ['firma_eval1_url', 'firma_eval2_url', 'firma_prop_url']) if (updatePayload[k] == null) delete updatePayload[k]
       const { data, error } = ev.supabase_id
         ? await evalTable().update(updatePayload).eq('id', ev.supabase_id).select('id').single()
         : await evalTable().upsert(payload, { onConflict: 'local_id' }).select('id').single()
@@ -567,12 +601,12 @@ export async function syncPendingEvaluaciones(): Promise<{ synced: number; error
 }
 
 // ─── Sincronizar encuestas prediales pendientes → siembra.familias ────────────
-export async function syncPendingEncuestas(): Promise<{ synced: number; errors: number }> {
+export async function syncPendingEncuestas(soloFamilias?: Set<string>): Promise<{ synced: number; errors: number }> {
   if (!navigator.onLine) return { synced: 0, errors: 0 }
 
-  const pending = await db.encuestas
+  const pending = (await db.encuestas
     .where('sync_status').anyOf(['pending', 'error'])
-    .toArray()
+    .toArray()).filter(e => entra(soloFamilias, e.familia_local_id))
 
   let synced = 0, errors = 0
 
@@ -593,6 +627,16 @@ export async function syncPendingEncuestas(): Promise<{ synced: number; errors: 
       let sec_ganaderia  = enc.sec_ganaderia  as Record<string, unknown>
       let sec_tecnologia = enc.sec_tecnologia as Record<string, unknown>
       let sec_bosque     = enc.sec_bosque     as Record<string, unknown>
+
+      // Una encuesta por predio: igual que las evaluaciones (ver arriba).
+      if (!enc.supabase_id && enc.familia_local_id) {
+        const fam = await db.familias.where('local_id').equals(enc.familia_local_id).first()
+        const existente = fam?.predio_core_id ? await remotaDelPredio('familias', fam.predio_core_id, enc.local_id) : null
+        if (existente) {
+          enc.supabase_id = existente
+          await db.encuestas.update(enc.id!, { supabase_id: existente })
+        }
+      }
 
       let finalStepCompleted = enc.step_completed
       if (enc.supabase_id) {
@@ -657,10 +701,10 @@ export async function syncPendingEncuestas(): Promise<{ synced: number; errors: 
         updated_at:         new Date().toISOString(),
       }
 
-      // Si fue importado → actualizar el registro remoto por ID (no crear duplicado).
-      // Si es nuevo → insertar vía upsert por local_id.
+      // Si fue importado → actualizar el registro remoto por ID (no crear duplicado),
+      // sin cambiarle el autor. Si es nuevo → insertar vía upsert por local_id.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { local_id: _lid, ...updatePayload } = payload
+      const { local_id: _lid, created_by: _autor, ...updatePayload } = payload
       const { data, error } = enc.supabase_id
         ? await encTable().update(updatePayload).eq('id', enc.supabase_id).select('id').single()
         : await encTable().upsert(payload, { onConflict: 'local_id' }).select('id').single()

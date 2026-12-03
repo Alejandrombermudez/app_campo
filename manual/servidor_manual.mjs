@@ -6,6 +6,10 @@
 //   POST /rest/v1/rpc/zonas_de_predio      → sus límites y sitios
 //   POST /rest/v1/rpc/capas_apoyo_campo    → capas de apoyo de ejemplo
 //   POST /rest/v1/rpc/revisar_zona(_campo) → «ok» con un id nuevo (simula la subida)
+//   POST /rest/v1/rpc/campo_usuarios_lista / campo_entrar → personas de ejemplo
+//        (Ana Prueba crea su PIN la primera vez; Otra Persona: 1234 entra, 1111 es temporal)
+//   /rest/v1/familias, /rest/v1/evaluaciones_campo → tablas en memoria, con una
+//        encuesta de ejemplo de «Ana Prueba» y una evaluación de «Otra Persona»
 //   otros GET                              → []
 //   otras escrituras                       → «ok» devolviendo lo enviado con un id
 //
@@ -89,6 +93,74 @@ const filasCapas = () => CAPAS.map((c, i) => ({
   clase: c.clase, nombre: c.nombre, area_ha: area(c.geom), geojson: JSON.stringify(c.geom),
 }))
 
+// ── Entrada con nombre + PIN (migration_campo_usuarios.sql) ─────────────────
+const USUARIOS = [
+  { id: '00000000-0000-4000-e000-000000000001', nombre: 'Ana Prueba', alias: ['Ana P.'], pin: null },
+  { id: '00000000-0000-4000-e000-000000000002', nombre: 'Otra Persona', alias: [], pin: '1234' },
+]
+function entrar({ p_usuario, p_pin, p_pin_nuevo }) {
+  const u = USUARIOS.find(x => x.id === p_usuario)
+  if (!u) return { ok: false, error: 'Esa persona ya no está en la lista.' }
+  if (!/^\d{4}$/.test(p_pin ?? '')) return { ok: false, error: 'El PIN son 4 números.' }
+  if (u.pin === null) { u.pin = p_pin; return { ok: true, id: u.id, nombre: u.nombre, alias: u.alias } }
+  if (p_pin === '1111' && u.pin === '1234') {
+    if (!p_pin_nuevo) return { ok: false, debe_cambiar: true }
+    return { ok: true, id: u.id, nombre: u.nombre, alias: u.alias }
+  }
+  if (p_pin !== u.pin) return { ok: false, error: 'PIN incorrecto. Te quedan 4 intentos.' }
+  return { ok: true, id: u.id, nombre: u.nombre, alias: u.alias }
+}
+
+// ── Formularios en memoria: lo que se sube queda y se puede volver a leer ───
+const TABLAS = {
+  familias: [{
+    id: '00000000-0000-4000-d000-000000000001', local_id: 'ejemplo-enc-1', predio_id: P(1), created_by: 'Ana Prueba',
+    created_at: '2026-11-20T15:00:00Z', updated_at: '2026-11-28T15:00:00Z', step_completed: 7, deleted_at: null, fecha_encuesta: '2026-11-20',
+    sec_general: { encuestador: 'Ana Prueba', fecha_encuesta: '2026-11-20', autoriza_tratamiento_datos: true, tipo_encuestado: 'Propietario', estrato_paisaje: 'Tierra firme baja', anio_adquisicion: 2005, distancia_cabecera_km: 12, tipo_via: ['Destapada'], senal_telefonica: true },
+    sec_vivienda: { estructura_vivienda: 'Madera', num_habitaciones: 3, personas_vivienda: 4 },
+    sec_familia: { acceso_salud: true, regimen_salud: 'Subsidiado' }, sec_economia: { ha_total: 40 },
+    sec_cultivos: [{ cultivo: 'Café', area_ha: '1', anio_siembra: '', densidad: '', rendimiento: '', destino: '' }],
+    sec_ganaderia: { tiene_ganaderia: true, num_cabezas_ganado: 30 }, sec_tecnologia: {}, sec_bosque: {},
+  }],
+  evaluaciones_campo: [{
+    id: '00000000-0000-4000-d000-000000000002', local_id: 'ejemplo-ev-1', predio_id: P(4), created_by: 'Otra Persona',
+    created_at: '2026-11-21T15:00:00Z', updated_at: '2026-11-21T15:00:00Z', step_completed: 1, fecha_visita: '2026-11-21',
+    seccion_1_data: { evaluador_1: 'Otra Persona', fecha_visita: '2026-11-21' }, seccion_2_data: { disposicion_propietario: 'Alta' },
+    seccion_6_data: {}, zonas_data: [],
+  }],
+}
+// Filtros de PostgREST que usa la app: eq., in.(…), is.null, not.is.null
+function filtrar(filas, params) {
+  return filas.filter(f => [...params].every(([k, v]) => {
+    if (['select', 'order', 'limit', 'on_conflict', 'columns'].includes(k)) return true
+    if (v.startsWith('eq.')) return String(f[k]) === v.slice(3)
+    if (v.startsWith('in.(')) return v.slice(4, -1).split(',').map(x => x.replace(/^"|"$/g, '')).includes(String(f[k]))
+    if (v === 'is.null') return f[k] == null
+    if (v === 'not.is.null') return f[k] != null
+    return true
+  }))
+}
+function tabla(nombre, req, url, body) {
+  const filas = TABLAS[nombre]
+  const datos = body ? JSON.parse(body) : {}
+  if (req.method === 'GET') return filtrar(filas, url.searchParams)
+  if (req.method === 'PATCH') {
+    const afectadas = filtrar(filas, url.searchParams)
+    for (const f of afectadas) Object.assign(f, datos)
+    return afectadas
+  }
+  if (req.method === 'DELETE') { const fuera = filtrar(filas, url.searchParams); TABLAS[nombre] = filas.filter(f => !fuera.includes(f)); return fuera }
+  // POST / upsert por local_id
+  const lista = Array.isArray(datos) ? datos : [datos]
+  return lista.map(d => {
+    const ya = filas.find(f => f.local_id && f.local_id === d.local_id)
+    if (ya) return Object.assign(ya, d)
+    const nueva = { id: randomUUID(), created_at: new Date().toISOString(), deleted_at: null, ...d }
+    filas.push(nueva)
+    return nueva
+  })
+}
+
 const cuerpo = (req) => new Promise(r => { let s = ''; req.on('data', d => s += d); req.on('end', () => r(s)) })
 http.createServer(async (req, res) => {
   const cors = {
@@ -107,6 +179,14 @@ http.createServer(async (req, res) => {
     const filas = eq?.startsWith('eq.') ? PREDIOS.filter(p => p.predio_id === eq.slice(3)) : PREDIOS
     if ((req.headers.accept || '').includes('vnd.pgrst.object')) return filas.length ? json(200, filas[0]) : json(406, { code: 'PGRST116' })
     return json(200, filas)
+  }
+  if (url.pathname === '/rest/v1/rpc/campo_usuarios_lista') return json(200, USUARIOS.map(({ id, nombre, pin }) => ({ id, nombre, tiene_pin: pin !== null })))
+  if (url.pathname === '/rest/v1/rpc/campo_entrar') return json(200, entrar(JSON.parse(body || '{}')))
+  const t = url.pathname.match(/^\/rest\/v1\/(familias|evaluaciones_campo)$/)
+  if (t) {
+    const r = tabla(t[1], req, url, body)
+    if ((req.headers.accept || '').includes('vnd.pgrst.object')) return r.length ? json(200, r[0]) : json(406, { code: 'PGRST116', message: 'no rows' })
+    return json(req.method === 'POST' ? 201 : 200, r)
   }
   if (url.pathname === '/rest/v1/rpc/zonas_de_predio') return json(200, filasZonas(JSON.parse(body || '{}').p_predio_id))
   if (url.pathname === '/rest/v1/rpc/capas_apoyo_campo') return json(200, filasCapas())
