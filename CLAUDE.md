@@ -162,7 +162,7 @@ camino a `geo.zonas` es justo la clase de bug que ya costó correcciones). Lo qu
   en `ae-trazo-auto`), cada lectura entra si pasa los filtros de `lib/trazo.ts`: precisión ≤ 20 m, a más de
   max(4 m, precisión/2) del último punto y sin saltos de más de 8 m/s (al reanudar no se mide la velocidad).
   «Marcar punto» sigue para esquinas exactas: rechaza lecturas de más de 15 s y pregunta si la precisión pasa de 30 m.
-  Mientras se traza, la pantalla queda encendida (Wake Lock). Prueba: `scripts/prueba-trazo-descarga.ts`.
+  Mientras se traza, la pantalla queda encendida (Wake Lock). Prueba: `pruebas/trazo-descarga.test.ts`.
 - **Lista de predios sin caerse por uno (2026-11-09):** cada predio reintenta sus zonas 2 veces; si aun así falla,
   queda con su copia anterior (nunca con zonas vacías) o no entra, y `getEstadoDescarga()` lo dice: la lista muestra
   «N predio(s) de M» y un aviso con «Reintentar». Antes un solo predio fallido dejaba toda la copia vieja en silencio.
@@ -177,7 +177,9 @@ camino a `geo.zonas` es justo la clase de bug que ya costó correcciones). Lo qu
   de `zonas_finca`, que ya baja para los 140 predios (al 2026-11-13, 70 con límite, 60 de ellos de LDH). El límite
   redibujado en terreno de un vecino no se ve hasta que el SIG lo confirma.
 - «Actualizar desde el SIG» solo bloquea el «cero zonas» si el celular tenía zonas del SIG que perder.
-- Pruebas sin red: `npm run pruebas` (rolldown + stubs de Dexie y Supabase en `scripts/`).
+- Pruebas sin red: `npm test` (Vitest; `npm run pruebas` hace lo mismo). Viven en `pruebas/*.test.ts`, con Dexie y
+  Supabase de mentira en `pruebas/stubs/` (los pone `vi.mock` en cada prueba). `tsc -b` también revisa sus tipos
+  (`tsconfig.pruebas.json`). GitHub Actions corre lint, tipos y pruebas en cada push y PR (`.github/workflows/ci.yml`).
 
 ## Sitios con tipo de proyecto y caracterización por sitio (2026-10-21)
 

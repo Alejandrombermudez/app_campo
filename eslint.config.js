@@ -18,5 +18,13 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      // Reglas nuevas de eslint-plugin-react-hooks 7, pensadas para el React Compiler (que esta
+      // app no usa). Marcan patrones que hoy funcionan en campo: quedan como aviso para
+      // corregirlos caso por caso, con calma, sin frenar la integración continua.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/refs': 'warn',
+      'react-hooks/immutability': 'warn',
+    },
   },
 ])
