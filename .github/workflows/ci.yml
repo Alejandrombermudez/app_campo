@@ -1,0 +1,45 @@
+# Integración continua. En cada push (a cualquier rama) y en cada pull request,
+# GitHub instala las dependencias exactas del package-lock.json y corre lint,
+# tipos y pruebas. Si algo falla, el commit queda con una ✗ roja en GitHub.
+# No usa secretos ni toca Supabase: las pruebas trabajan sin red (Dexie y
+# Supabase de mentira en pruebas/stubs).
+# Para correr lo mismo en el computador: npm ci && npm run lint && npx tsc -b && npm test
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# El token que GitHub le da a este workflow solo puede leer el código (mínimo privilegio).
+permissions:
+  contents: read
+
+# Si llega otro push a la misma rama mientras corre, la corrida vieja se cancela.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Acciones fijadas por commit y no por etiqueta: una etiqueta se puede mover a
+      # otro código; un commit no. El comentario dice a qué versión corresponde.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar dependencias (las exactas del package-lock.json)
+        run: npm ci
+      - name: Lint (errores de código y reglas del equipo)
+        run: npm run lint
+      # `tsc -b` y no `tsc --noEmit`: el tsconfig.json de la raíz no tiene archivos, solo
+      # referencias (app, vite.config y pruebas). `tsc --noEmit` ahí no revisaría nada.
+      - name: Tipos (TypeScript)
+        run: npx tsc -b
+      - name: Pruebas (Vitest)
+        run: npm test
