@@ -23,14 +23,13 @@
     "@turf/point-to-line-distance": "^7.3.5",
     "@turf/polygon-to-line": "^7.3.5",
     "dexie": "^4.4.2",
-    "jimp": "^1.6.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.11.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-hook-form": "^7.74.0",
-    "react-router-dom": "^7.14.2",
-    "zod": "^4.3.6"
+    "react-router-dom": "^7.18.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
