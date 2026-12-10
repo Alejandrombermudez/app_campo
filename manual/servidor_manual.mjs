@@ -47,19 +47,25 @@ const area = (g) => {   // ha aproximadas, suficiente para el ejemplo
   return Math.round(Math.abs(s / 2) * M_POR_GRADO * M_POR_GRADO * Math.cos((CENTRO.lat * Math.PI) / 180) / 100) / 100
 }
 
-const P = (n) => `00000000-0000-4000-8000-00000000000${n}`
-const base = (n, nombre, municipio, vereda, propietario, etapa, flujo) => ({
-  predio_id: P(n), expediente_id: P(n).replace('8000', '9000'), aliado_id: P(n).replace('8000', 'a000'),
+// Los predios 1, 2 y 4 usan los tres primeros id de `src/lib/priorizados.ts` para que salgan en
+// «Priorizados para Ley del Árbol» (solo el id: nombre, dueño y geometría siguen siendo inventados).
+const PRIO = { 1: '83c74d23-b969-497a-a5d5-6cccdf8205cb', 2: 'd63d3607-7f0a-4a96-b727-7b9a7fac63bd', 4: 'a78616f4-58eb-47d0-a662-f138dc238c26' }
+const P = (n) => PRIO[n] ?? `00000000-0000-4000-8000-00000000000${n}`
+const otroId = (n, letra) => `00000000-0000-4000-${letra}000-00000000000${n}`
+const base = (n, nombre, municipio, vereda, propietario, etapa, flujo, ldh = false) => ({
+  predio_id: P(n), expediente_id: otroId(n, '9'), aliado_id: otroId(n, 'a'),
   nombre_predio: nombre, departamento: 'Caquetá', municipio, vereda, zona_ae: null,
   matricula_inmobiliaria: null, codigo_catastral: null, nombre_propietario: propietario,
   tipo_documento: 'CC', numero_documento: '0000000', telefono: null, etapa,
-  updated_at: '2026-10-20T12:00:00Z', flujo_campo: flujo,
+  updated_at: '2026-10-20T12:00:00Z', flujo_campo: flujo, fuente_informacion: ldh ? 'Lácteos del Hogar' : null,
 })
 const PREDIOS = [
   base(1, 'La Esperanza', 'Morelia', 'El Ejemplo', 'Ana Ejemplo Rojas', 'campo', 'sig_primero'),
   base(2, 'El Porvenir', 'Morelia', 'Bajo Ejemplo', 'Pedro Muestra Díaz', 'juridica', 'campo_primero'),
   base(3, 'Los Naranjos', 'Florencia', 'La Prueba', 'Luz Ensayo Pérez', 'juridica', 'campo_primero'),
-  base(4, 'Villa Clara', 'Belén de los Andaquíes', 'Alto Ejemplo', 'Jorge Modelo Gil', 'campo', 'sig_primero'),
+  base(4, 'Villa Clara', 'Belén de los Andaquíes', 'Alto Ejemplo', 'Jorge Modelo Gil', 'campo', 'sig_primero', true),
+  base(5, 'San Isidro', 'Florencia', 'La Prueba', 'Rosa Muestra León', 'juridica', 'campo_primero', true),
+  base(6, 'Buenos Aires', 'Morelia', 'El Ejemplo', 'Carlos Ensayo Ruiz', 'juridica', 'campo_primero'),
 ]
 
 // Geometrías: cada finca alrededor de su punto (las capturas ponen el GPS ahí).
@@ -72,7 +78,7 @@ const ZONAS = {
     { tipo: 'restauracion', nombre: 'Sitio 3', geom: poligono(...Object.values(desplazar(-0.0004, -0.0011)), 60, 7) },
   ],
   [P(2)]: [{ tipo: 'finca', nombre: 'El Porvenir', geom: poligono(c2.lat, c2.lon, 260, 10) }],
-  [P(3)]: [],
+  [P(3)]: [], [P(5)]: [], [P(6)]: [],
   [P(4)]: [
     { tipo: 'finca', nombre: 'Villa Clara', geom: poligono(c4.lat, c4.lon, 200, 8) },
     { tipo: 'restauracion', nombre: 'Sitio 1', geom: poligono(c4.lat + 0.0005, c4.lon, 60, 6) },
@@ -85,7 +91,7 @@ const CAPAS = [
 ]
 
 const filasZonas = (predioId) => (ZONAS[predioId] ?? []).map((z, i) => ({
-  id: `00000000-0000-4000-c00${predioId.slice(-1)}-0000000000${10 + i}`, nombre: z.nombre, tipo: z.tipo, estado: 'potencial',
+  id: `00000000-0000-4000-c00${Object.keys(ZONAS).indexOf(predioId)}-0000000000${10 + i}`, nombre: z.nombre, tipo: z.tipo, estado: 'potencial',
   area_ha: area(z.geom), perimetro_m: null, propiedades: null, geojson: JSON.stringify(z.geom),
 }))
 const filasCapas = () => CAPAS.map((c, i) => ({

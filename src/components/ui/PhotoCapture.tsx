@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, X, Eye, Loader2 } from 'lucide-react'
+import { Camera, X, Eye, Loader2, ImageIcon } from 'lucide-react'
 import { db } from '../../db/schema'
 
 interface PhotoCaptureProps {
@@ -42,7 +42,10 @@ export function PhotoCapture({
   fieldKey, localEvaluacionId, currentPhotoId,
   onCapture, onRemove, referenceImage, referenceLabel,
 }: PhotoCaptureProps) {
-  const inputRef  = useRef<HTMLInputElement>(null)
+  // Dos entradas: con `capture` Android abre la cámara directo y no deja escoger una foto
+  // ya tomada; sin `capture` abre la galería (o el selector de archivos).
+  const camaraRef  = useRef<HTMLInputElement>(null)
+  const galeriaRef = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [showRef, setShowRef] = useState(false)
@@ -74,7 +77,8 @@ export function PhotoCapture({
       onCapture(id as number)
     } finally {
       setLoading(false)
-      if (inputRef.current) inputRef.current.value = ''
+      if (camaraRef.current) camaraRef.current.value = ''
+      if (galeriaRef.current) galeriaRef.current.value = ''
     }
   }
 
@@ -97,25 +101,35 @@ export function PhotoCapture({
           </button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={loading}
-          className="w-full border-2 border-dashed border-gray-300 rounded-lg py-6 flex flex-col items-center gap-2 text-gray-500 hover:border-bosque hover:text-bosque transition-colors"
-        >
-          {loading ? <Loader2 size={24} className="animate-spin" /> : <Camera size={24} />}
-          <span className="text-sm">{loading ? 'Procesando…' : 'Tomar foto / Galería'}</span>
-        </button>
+        loading ? (
+          <div className="w-full border-2 border-dashed border-gray-300 rounded-lg py-6 flex flex-col items-center gap-2 text-gray-500">
+            <Loader2 size={24} className="animate-spin" />
+            <span className="text-sm">Procesando…</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => camaraRef.current?.click()}
+              className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
+            >
+              <Camera size={22} />
+              <span className="text-sm">Tomar foto</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => galeriaRef.current?.click()}
+              className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
+            >
+              <ImageIcon size={22} />
+              <span className="text-sm">Galería</span>
+            </button>
+          </div>
+        )
       )}
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={handleFile}
-      />
+      <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
+      <input ref={galeriaRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
 
       {referenceImage && (
         <>

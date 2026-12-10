@@ -68,7 +68,7 @@ Publicado el 2026-12-03, después de correr `migration_campo_usuarios.sql` (veri
 - **Arreglo de paso**: guardar cualquier paso de la encuesta o la evaluación la deja `pending`. Antes solo el último paso
   lo hacía, así que lo corregido en un paso del medio de una ya subida no subía nunca.
 - `manual/servidor_manual.mjs` ya responde la entrada (Ana Prueba crea su PIN; Otra Persona: 1234, y 1111 es temporal) y guarda familias/evaluaciones en
-  memoria. **El manual PDF quedó desactualizado**: hay que rehacer las capturas.
+  memoria. El manual PDF se rehízo el 2026-12-10 (ver § «Manual de usuario»).
 
 ## Descargar para trabajar, predios tomados y cruce entre dos personas (2026-12-10)
 
@@ -299,6 +299,22 @@ El primer encuadre del mapa va **sin animación**: Leaflet ignora cualquier camb
 :5190), `node manual/capturas.mjs` (puppeteer-core con el Chrome instalado; `npm install` dentro de `manual/`)
 y `python manual/build_manual.py` (reportlab, con Poppins y Fraunces convertidas a TTF en `manual/fuentes/`).
 Las fincas de ejemplo están en potreros de Morelia (`manual/centro.mjs`); el guion pone el GPS dentro de cada una.
+Rehecho el **2026-12-10** (19 páginas, 27 capturas): entrada con PIN, priorizados, «Descargar para trabajar», «Lo tiene…»,
+tipo de proyecto, rechazo con motivo, caracterización por sitio, capa de apoyo, trazo con pausa, Mis respuestas y
+Sincronizar. **Arrancar el servidor de ejemplo de nuevo antes de cada corrida de `capturas.mjs`**: guarda en memoria el PIN
+que crea «Ana Prueba» y la segunda corrida ya no ve la pantalla de crear PIN. Los predios 1, 2 y 4 del ejemplo usan los
+tres primeros id de `lib/priorizados.ts` para salir en «Priorizados» (nombres y geometrías siguen inventados).
+**El manual está dentro de la app** (enlace «Manual» al pie del inicio, ruta `/manual`, `pages/Manual.tsx`): `build_manual.py`
+deja cada página como imagen en `src/assets/manual/` (las precachea el service worker: se ve sin señal; ~1,3 MB) y el
+PDF en `public/descargas/` (solo descarga, excluido de `navigateFallback`). Android no muestra un PDF dentro de la app
+instalada, por eso las páginas van como imágenes. Después de rehacer el manual hay que publicar la app.
+
+## Fotos: cámara o galería (2026-12-10)
+
+`components/ui/PhotoCapture.tsx` (todas las fotos de los formularios) tiene dos botones: **Tomar foto** (input con
+`capture="environment"`, abre la cámara) y **Galería** (input sin `capture`). Hasta ese día había un solo input con
+`capture`, y en Android eso abre la cámara directo sin dejar escoger una foto ya tomada, aunque el botón dijera
+«Tomar foto / Galería».
 
 ## Estilo (2026-10-20)
 

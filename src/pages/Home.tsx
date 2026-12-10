@@ -91,6 +91,7 @@ export function Home() {
       <footer className="w-full max-w-xl mx-auto px-4 pb-8 space-y-4">
         <AppAcciones />
         <div className="flex items-center justify-center gap-6 text-sm">
+          <button onClick={() => navigate('/manual')} className="text-gray-600 underline underline-offset-4 py-2">Manual</button>
           <button onClick={() => navigate('/practica')} className="text-gray-600 underline underline-offset-4 py-2">Practicar</button>
           <button onClick={cambiarPersona} className="text-gray-600 underline underline-offset-4 py-2">Cambiar de persona</button>
         </div>

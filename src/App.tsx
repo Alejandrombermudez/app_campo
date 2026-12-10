@@ -12,6 +12,7 @@ import { PrediosPage } from './pages/Predios'
 import { MisRespuestasPage } from './pages/MisRespuestas'
 import { SincronizarPage } from './pages/Sincronizar'
 import { PracticaPage } from './pages/Practica'
+import { ManualPage } from './pages/Manual'
 import { Entrada } from './components/ui/Entrada'
 import { sesionActual } from './lib/sesion'
 
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/mis-respuestas"   element={<MisRespuestasPage />} />
         <Route path="/sincronizar"      element={<SincronizarPage />} />
         <Route path="/practica"         element={<PracticaPage />} />
+        <Route path="/manual"           element={<ManualPage />} />
         {/* Familia (nuevo flujo padre-hijos) */}
         <Route path="/familia/nueva"        element={<FamiliaPage />} />
         <Route path="/familia/:id/editar"   element={<FamiliaPage />} />

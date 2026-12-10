@@ -119,7 +119,7 @@ Claves de arquitectura:
 10. **Código sin acceso desde la app**: `src/pages/Predio/` (dropdown manual "número de zonas", contradice la regla de no
     fabricar zonas) y `src/pages/Stats.tsx` (reemplazada por «Mis respuestas» el 2026-12-03). Decidir si se retiran
     (revisar antes si hay celulares con registros locales viejos en `db.predios` sin sincronizar).
-11. **Manual PDF desactualizado** desde el 2026-12-03 (entrada con PIN) y el 2026-12-10 (descargar, predio tomado).
+11. ~~Manual PDF desactualizado~~ rehecho el 2026-12-10 con todo lo de diciembre.
 12. **Celulares con la versión vieja**: el 3 y el 4 de diciembre llegaron registros firmados «Oscar Losada» y «Natalia»,
     nombres que la versión con PIN ya no produce. Pedir que pulsen «Actualizar».
 

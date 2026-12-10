@@ -27,6 +27,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,webp,jpeg,jpg,svg,ico,woff2}'],
+        // El PDF del manual se descarga de la red: que el service worker no lo cambie por index.html.
+        navigateFallbackDenylist: [/^\/descargas\//],
         runtimeCaching: [
           {
             urlPattern: /\/ref-images\//,
