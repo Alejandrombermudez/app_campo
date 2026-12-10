@@ -100,7 +100,7 @@ Oscar y Víctor trabajan el mismo predio.
   da por subidas esas (no hay nada que mandar) y manda como 'nueva' las 'modificada' sin `zona_id` (`fusionarRevision`
   ya no las produce). Pruebas: `pruebas/fusion-duplicados.test.ts`.
 - `main.tsx` pide `navigator.storage.persist()`: sin eso Chrome puede borrar IndexedDB cuando falta espacio.
-- Migración: `../Intranet-AE/supabase/migrations/20261210114838_campo_predios_tomados_y_duplicados.sql` (también crea el
+- Migración (**aplicada el 2026-12-10**, verificada por el MCP): `../Intranet-AE/supabase/migrations/20261210114838_campo_predios_tomados_y_duplicados.sql` (también crea el
   usuario **Desarrollo**, sin PIN, y retira las duplicadas de Las Brisas #2, La Palmera y El Diamante, con copia en
   `siembra.campo_registros_retirados`). El servidor del manual (`manual/servidor_manual.mjs`) responde las RPC nuevas.
 
