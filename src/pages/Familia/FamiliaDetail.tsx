@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ClipboardList, BarChart2, Loader2, Info, Satellite, RotateCcw, Eye } from 'lucide-react'
+import { ClipboardList, BarChart2, Loader2, Info, Satellite, RotateCcw, Eye, Download, CheckCircle2 } from 'lucide-react'
 import { Pantalla, Fila, Etiqueta } from '../../components/ui/Simple'
 import { esPriorizado } from '../../lib/priorizados'
 import { db } from '../../db/schema'
@@ -14,6 +14,9 @@ import { zonasActivas, zonasVigentes, limitesVigentes } from '../../lib/geo'
 import { buscarRemotas, descargar, porcentaje, type Remota } from '../../lib/respuestas'
 import { ActualizarSigCard } from '../../components/ui/ActualizarSig'
 import { reiniciarPractica, tipoPractica } from '../../lib/practica'
+import { descargarPredio, listaTomados, tomadoPorOtro, type Tomado } from '../../lib/descarga'
+import { fechaCorta } from '../../lib/fecha'
+import { useOnlineStatus } from '../../lib/useOnlineStatus'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const CULTIVOS_BASE = ['Café', 'Cacao', 'Caña de azúcar', 'Plátano', 'Yuca', 'Frutales', 'Madera']
@@ -92,6 +95,36 @@ export function FamiliaDetail() {
     return () => { vivo = false }
   }, [predioCore])
 
+  // ¿Lo tiene tomado otra persona? (lo descargó y no ha sincronizado)
+  const online = useOnlineStatus()
+  const [otro, setOtro] = useState<Tomado | null>(null)
+  useEffect(() => {
+    if (!predioCore) return
+    let vivo = true
+    listaTomados().then(t => { if (vivo) setOtro(tomadoPorOtro(t.get(predioCore))) }).catch(() => {})
+    return () => { vivo = false }
+  }, [predioCore, online])
+
+  // Descargar para trabajar sin señal (lib/descarga.ts)
+  const [bajando, setBajando] = useState(false)
+  const [avisoDescarga, setAvisoDescarga] = useState<{ ok: boolean; texto: string } | null>(null)
+  async function descargarParaTrabajar() {
+    if (!predioCore || bajando) return
+    if (otro && !window.confirm(`${otro.nombre} descargó este predio el ${fechaCorta(otro.desde, true)} y todavía no lo ha sincronizado.
+
+Si los dos llenan la misma pregunta, al sincronizar queda la respuesta del último que sincronice. Lo mejor es hablar con ${otro.nombre.split(' ')[0]} antes.
+
+¿Descargarlo de todos modos?`)) return
+    setBajando(true); setAvisoDescarga(null)
+    const r = await descargarPredio(predioCore)
+    setBajando(false)
+    if (!r.ok) { setAvisoDescarga({ ok: false, texto: r.error }); return }
+    setOtro(null)   // ahora lo tiene quien lo descargó
+    const traido = [r.evaluacion && 'la evaluación', r.encuesta && 'la encuesta'].filter(Boolean).join(' y ')
+    setAvisoDescarga({ ok: true, texto: traido ? `Listo: se bajó ${traido} que ya había en la nube.` : 'Listo. En la nube no había encuesta ni evaluación de este predio: se empiezan aquí.' })
+    await cargar()
+  }
+
   // Zonas que se evaluarán en terreno: las del SIG + correcciones locales
   // (módulo SIG), sin las descartadas.
   const activas = familia ? zonasActivas(familia, revisiones) : []
@@ -133,7 +166,7 @@ export function FamiliaDetail() {
         .where('familia_local_id').equals(familia.local_id).first()
       if (existing) { navigate(`/encuesta/${existing.local_id}`); return }
 
-      if (familia.predio_core_id && !familia.es_practica && navigator.onLine) {
+      if (familia.predio_core_id && !familia.es_practica && !familia.descargado_at && navigator.onLine) {
         const remota = (await buscarRemotas('familias', familia.predio_core_id).catch(() => []))[0]
         if (remota) {
           const d = await descargar(remota)
@@ -249,6 +282,26 @@ export function FamiliaDetail() {
           <strong>Campo primero:</strong> en esta visita se delimita el predio y se dibujan los sitios de siembra en el mapa.
           Después, la evaluación de esos sitios y la encuesta.
         </p>
+      )}
+
+      {!familia.es_practica && familia.predio_core_id && (
+        <div className={`rounded-2xl border px-4 py-3 text-[13px] ${otro ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-gray-200 bg-white text-gray-700'}`}>
+          {otro && (
+            <p className="mb-2"><strong>Lo tiene {otro.nombre}</strong> desde el {fechaCorta(otro.desde, true)}: lo descargó y no lo ha sincronizado.</p>
+          )}
+          {familia.descargado_at ? (
+            <p className="flex items-start gap-2"><CheckCircle2 size={16} className="shrink-0 mt-0.5 text-bosque" />
+              <span>Descargado el {fechaCorta(familia.descargado_at, true)}: se puede trabajar sin señal.</span></p>
+          ) : (
+            <p>Para trabajarlo sin señal, descárgalo aquí mientras haya señal.</p>
+          )}
+          {avisoDescarga && <p className={`mt-2 ${avisoDescarga.ok ? 'text-gray-700' : 'text-red-800'}`}>{avisoDescarga.texto}</p>}
+          <button onClick={descargarParaTrabajar} disabled={!online || bajando}
+            className={`boton ${familia.descargado_at ? 'boton-vidrio' : 'boton-bosque'} w-full !min-h-11 !text-sm mt-2.5`}>
+            {bajando ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            {!online ? 'Sin señal' : bajando ? 'Descargando…' : familia.descargado_at ? 'Volver a descargar' : 'Descargar para trabajar'}
+          </button>
+        </div>
       )}
 
       {/* Traer del SIG el límite del predio y las zonas como están hoy */}

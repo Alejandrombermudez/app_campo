@@ -4,20 +4,53 @@ import type { PhotoRecord, ZonaData, EvaluacionRecord } from '../types/evaluacio
 import { prefijoFotos, vincularZonaNueva } from '../types/evaluacion'
 import { tipoRevision, type RevisionRecord } from '../types/revision'
 import { normalizarProyecto } from './proyectos'
-import type { CultivoRow, EncuestaPredialRecord } from '../types/encuesta'
+import type { EncuestaPredialRecord } from '../types/encuesta'
 import { buscarRemotas } from './respuestas'
+import { mergeJsonb, mergeZonas, mergeCultivos } from './fusion'
 
 function encTable()     { return supabase.schema('siembra').from('familias') }
 function predioTable()  { return supabase.schema('siembra').from('evaluaciones_campo') }
 
+const COLS_EV_SYNC  = 'id, seccion_1_data, seccion_2_data, zonas_data, seccion_6_data, step_completed'
+const COLS_ENC_SYNC = 'id, deleted_at, sec_general, sec_vivienda, sec_familia, sec_economia, sec_cultivos, sec_ganaderia, sec_tecnologia, sec_bosque, step_completed'
+
 /**
- * La que ya está en la nube para ese predio (de cualquiera), sin contar la propia
- * (`local_id`). Si hay varias, la que tiene más respondido. null si no hay o si
- * la consulta falla: entonces se sube como nueva, como siempre.
+ * La fila de la nube sobre la que se sube un registro del celular:
+ *  1. la que ya tenía (`supabase_id`), si sigue ahí y no está borrada;
+ *  2. si no —nunca subió, o su fila se borró o se fusionó en la oficina—, la
+ *     que tenga el predio (una encuesta y una evaluación por predio);
+ *  3. si no hay ninguna y la suya era una encuesta borrada, esa misma: se
+ *     revive (`deleted_at = null` en el payload), porque alguien la sigue llenando;
+ *  4. null: se sube como nueva (upsert por local_id).
+ *
+ * Antes, si la fila del `supabase_id` ya no existía, `update … .single()` fallaba
+ * en cada sincronización y el registro no subía nunca (evaluaciones borradas el
+ * 2026-11-25). Lanza solo si la consulta falla (sin señal): así no se sube a ciegas.
  */
-async function remotaDelPredio(tabla: 'familias' | 'evaluaciones_campo', predioId: string, localId: string): Promise<string | null> {
-  const r = await buscarRemotas(tabla, predioId).catch(() => [])
-  return r.find(x => x.local_id !== localId)?.id ?? null
+export async function filaRemota(
+  tabla: 'familias' | 'evaluaciones_campo', cols: string,
+  supabaseId: string | null | undefined, predioId: string | null, localId: string,
+): Promise<{ id: string; fila: Record<string, unknown> } | null> {
+  const t = () => supabase.schema('siembra').from(tabla)
+  let borrada: { id: string; fila: Record<string, unknown> } | null = null
+  if (supabaseId) {
+    const { data, error } = await t().select(cols).eq('id', supabaseId).maybeSingle()
+    if (error) throw new Error(error.message)
+    const fila = data as unknown as Record<string, unknown> | null
+    if (fila && !fila.deleted_at) return { id: supabaseId, fila }
+    if (fila) borrada = { id: supabaseId, fila }
+  }
+  if (predioId) {
+    // Sin el catch de remotaDelPredio: si la consulta falla no se sabe si ya hay
+    // una del predio, y subir como nueva sería justo crear el duplicado.
+    const otra = (await buscarRemotas(tabla, predioId)).find(x => x.local_id !== localId)?.id ?? null
+    if (otra && otra !== supabaseId) {
+      const { data, error } = await t().select(cols).eq('id', otra).maybeSingle()
+      if (error) throw new Error(error.message)
+      if (data) return { id: otra, fila: data as unknown as Record<string, unknown> }
+    }
+  }
+  return borrada
 }
 
 // ─── Predio de práctica (capacitación): nunca debe tocar Supabase ────────────
@@ -33,78 +66,6 @@ async function esFamiliaDePractica(familiaLocalId: string | null | undefined): P
 /** Sincronizar solo algunos predios (pantalla «Sincronizar»): sin filtro, todos. */
 function entra(soloFamilias: Set<string> | undefined, familiaLocalId: string | null | undefined): boolean {
   return !soloFamilias || (!!familiaLocalId && soloFamilias.has(familiaLocalId))
-}
-
-// ─── Helpers de merge colaborativo ────────────────────────────────────────────
-
-/** Local wins: toma remote como base, aplica local solo para campos no vacíos */
-function mergeJsonb(
-  remote: Record<string, unknown>,
-  local:  Record<string, unknown>,
-): Record<string, unknown> {
-  const result = { ...remote }
-  for (const [k, v] of Object.entries(local)) {
-    const isEmpty = v === null || v === undefined || v === ''
-      || (Array.isArray(v) && v.length === 0)
-    if (!isEmpty) result[k] = v
-  }
-  return result
-}
-
-/** Identidad de una zona: zona_id (geo.zonas real) o, en registros legacy sin zona_id, zona_numero */
-function zonaKey(z: ZonaData): string { return z.zona_id ?? `n${z.zona_numero}` }
-
-/**
- * ¿Es la misma zona? Mismo zona_id, o la misma zona dibujada en campo antes y
- * después de tener zona_id: la nube pudo recibirla sin id y el celular ya la
- * tiene con el suyo (vincularZonaNueva). Sin esto quedaba dos veces.
- */
-function mismaZona(a: ZonaData, b: ZonaData): boolean {
-  return zonaKey(a) === zonaKey(b)
-    || (!!a.revision_local_id && a.revision_local_id === b.revision_local_id)
-}
-
-/** Mergea zonas por zona_id (identidad real del SIG; zona_numero solo ordena) */
-function mergeZonas(remote: ZonaData[], local: ZonaData[]): ZonaData[] {
-  const result = remote.map(rz => {
-    const lz = local.find(z => mismaZona(z, rz))
-    if (!lz) return rz
-    return {
-      ...rz,
-      zona_id: lz.zona_id ?? rz.zona_id,
-      cobertura: mergeJsonb(
-        (rz.cobertura ?? {}) as Record<string, unknown>,
-        (lz.cobertura ?? {}) as Record<string, unknown>,
-      ) as ZonaData['cobertura'],
-      suelo: mergeJsonb(
-        (rz.suelo     ?? {}) as Record<string, unknown>,
-        (lz.suelo     ?? {}) as Record<string, unknown>,
-      ) as ZonaData['suelo'],
-      logistica: mergeJsonb(
-        (rz.logistica ?? {}) as Record<string, unknown>,
-        (lz.logistica ?? {}) as Record<string, unknown>,
-      ) as ZonaData['logistica'],
-    }
-  })
-  // Zonas locales que no existen aún en remote
-  for (const lz of local) {
-    if (!result.find(z => mismaZona(z, lz))) result.push(lz)
-  }
-  return result
-}
-
-/** Mergea cultivos por nombre de cultivo */
-function mergeCultivos(remote: CultivoRow[], local: CultivoRow[]): CultivoRow[] {
-  const result = [...remote]
-  for (const lc of local) {
-    const idx = result.findIndex(r => r.cultivo === lc.cultivo)
-    const nonEmpty = Object.fromEntries(
-      Object.entries(lc).filter(([, v]) => v !== null && v !== undefined && v !== ''),
-    )
-    if (idx >= 0) result[idx] = { ...result[idx], ...nonEmpty }
-    else result.push(lc)
-  }
-  return result
 }
 
 // ─── Subir una foto al bucket campo-fotos ────────────────────────────────────
@@ -236,12 +197,27 @@ export async function syncPendingRevisiones(soloFamilias?: Set<string>): Promise
       // zona. Si el SIG borró la zona en la oficina, el servidor la recrea
       // con esta copia en vez de rechazar la revisión — el celular es la
       // última palabra sobre dónde sí y dónde no (migration_geo_versionado).
+      // Sin zona_id el servidor solo acepta 'nueva'. Un sitio dibujado aquí que se
+      // rechazó antes de subirlo nunca existió allá: no hay nada que mandar (antes
+      // quedaba con error para siempre). Si se corrigió antes de subirlo, sigue
+      // siendo un sitio nuevo con esa geometría.
+      if (!rev.zona_id && rev.accion === 'descartada') {
+        await db.revisiones.update(rev.id!, {
+          sync_status: 'synced',
+          sync_error: 'Sitio rechazado antes de subirlo: no se manda al servidor.',
+          updated_at: new Date().toISOString(),
+        })
+        synced++
+        continue
+      }
+      const accion = !rev.zona_id && rev.geojson ? 'nueva' : rev.accion
+
       const respaldo = await geojsonLocalDeZona(rev.familia_local_id, rev.zona_id)
 
       const args = {
         p_local_id:      rev.local_id,
         p_predio_id:     rev.predio_core_id,
-        p_accion:        rev.accion,
+        p_accion:        accion,
         p_zona_id:       rev.zona_id,
         p_geojson:       rev.geojson,
         p_observaciones: rev.observaciones || null,
@@ -287,7 +263,7 @@ export async function syncPendingRevisiones(soloFamilias?: Set<string>): Promise
         await remapearZonaId(rev.familia_local_id, rev.zona_id, idAplicado)
       }
       // Zona dibujada en campo: el servidor acaba de darle su zona_id.
-      if (idAplicado && !rev.zona_id && rev.accion === 'nueva' && tipoRevision(rev) === 'restauracion') {
+      if (idAplicado && !rev.zona_id && accion === 'nueva' && tipoRevision(rev) === 'restauracion') {
         await vincularEvaluacionZonaNueva(rev.familia_local_id, rev.local_id, idAplicado)
       }
 
@@ -489,42 +465,36 @@ export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promi
       let seccion_2 = ev.seccion_2 as Record<string, unknown>
       let seccion_6 = ev.seccion_6 as Record<string, unknown>
 
-      // Una evaluación por predio (2026-12-03): si este celular la creó sin saber que
-      // ya había una en la nube (sin señal al abrirla, o la empezó el compañero),
-      // se sube SOBRE esa en vez de crear otra. Así nacieron las tres de Las Brisas #2.
-      if (!ev.supabase_id && ev.familia_local_id) {
-        const fam = await db.familias.where('local_id').equals(ev.familia_local_id).first()
-        const existente = fam?.predio_core_id ? await remotaDelPredio('evaluaciones_campo', fam.predio_core_id, ev.local_id) : null
-        if (existente) {
-          ev.supabase_id = existente
-          await db.evaluaciones.update(ev.id!, { supabase_id: existente })
-        }
+      // ¿Sobre cuál fila de la nube se sube? (filaRemota): la que este celular ya
+      // tenía, o —si nunca subió, o la suya se borró o se fusionó en la oficina—
+      // la que tenga el predio. Una evaluación por predio (2026-12-03).
+      const fam = ev.familia_local_id ? await db.familias.where('local_id').equals(ev.familia_local_id).first() : undefined
+      const destino = await filaRemota('evaluaciones_campo', COLS_EV_SYNC, ev.supabase_id, fam?.predio_core_id ?? null, ev.local_id)
+      if ((destino?.id ?? null) !== (ev.supabase_id ?? null)) {
+        ev.supabase_id = destino?.id ?? null
+        await db.evaluaciones.update(ev.id!, { supabase_id: ev.supabase_id })
       }
 
       let finalStepCompleted = ev.step_completed
-      if (ev.supabase_id) {
-        const { data: remote } = await evalTable()
-          .select('seccion_1_data, seccion_2_data, zonas_data, seccion_6_data, step_completed')
-          .eq('id', ev.supabase_id)
-          .single()
-        if (remote) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const r = remote as any
-          seccion_1  = mergeJsonb(r.seccion_1_data ?? {}, seccion_1)
-          seccion_2  = mergeJsonb(r.seccion_2_data ?? {}, seccion_2)
-          zonas_data = mergeZonas(r.zonas_data     ?? [], zonas_data as ZonaData[]) as typeof zonas_data
-          seccion_6  = mergeJsonb(r.seccion_6_data ?? {}, seccion_6)
-          // step_completed: tomar el máximo entre local y remoto (nunca retroceder)
-          finalStepCompleted = Math.max(ev.step_completed, r.step_completed ?? 0)
-          // Actualizar Dexie local con el merged result
-          await db.evaluaciones.update(ev.id!, {
-            seccion_1:      seccion_1 as EvaluacionRecord['seccion_1'],
-            seccion_2:      seccion_2 as EvaluacionRecord['seccion_2'],
-            zonas:          zonas_data as EvaluacionRecord['zonas'],
-            seccion_6:      seccion_6 as EvaluacionRecord['seccion_6'],
-            step_completed: finalStepCompleted,
-          })
-        }
+      if (destino) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const r = destino.fila as any
+        // La base solo sirve si es de esta misma fila de la nube.
+        const base = ev.base_nube?.id === destino.id ? ev.base_nube : null
+        seccion_1  = mergeJsonb(r.seccion_1_data ?? {}, seccion_1, base?.seccion_1)
+        seccion_2  = mergeJsonb(r.seccion_2_data ?? {}, seccion_2, base?.seccion_2)
+        zonas_data = mergeZonas(r.zonas_data     ?? [], zonas_data as ZonaData[], base?.zonas) as typeof zonas_data
+        seccion_6  = mergeJsonb(r.seccion_6_data ?? {}, seccion_6, base?.seccion_6)
+        // step_completed: tomar el máximo entre local y remoto (nunca retroceder)
+        finalStepCompleted = Math.max(ev.step_completed, r.step_completed ?? 0)
+        // Actualizar Dexie local con el merged result
+        await db.evaluaciones.update(ev.id!, {
+          seccion_1:      seccion_1 as EvaluacionRecord['seccion_1'],
+          seccion_2:      seccion_2 as EvaluacionRecord['seccion_2'],
+          zonas:          zonas_data as EvaluacionRecord['zonas'],
+          seccion_6:      seccion_6 as EvaluacionRecord['seccion_6'],
+          step_completed: finalStepCompleted,
+        })
       }
 
       // 4c. Obtener predio_id/expediente_id (FK a core.predios/core.expedientes)
@@ -584,6 +554,8 @@ export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promi
         sync_status: 'synced',
         sync_error: null,
         supabase_id: data?.id ?? null,
+        // Lo que quedó en la nube: la base para saber qué se cambie aquí después.
+        base_nube: data?.id ? { id: data.id, seccion_1, seccion_2, seccion_6, zonas: zonas_data as ZonaData[] } : null,
         updated_at: new Date().toISOString(),
       })
       synced++
@@ -629,46 +601,39 @@ export async function syncPendingEncuestas(soloFamilias?: Set<string>): Promise<
       let sec_bosque     = enc.sec_bosque     as Record<string, unknown>
 
       // Una encuesta por predio: igual que las evaluaciones (ver arriba).
-      if (!enc.supabase_id && enc.familia_local_id) {
-        const fam = await db.familias.where('local_id').equals(enc.familia_local_id).first()
-        const existente = fam?.predio_core_id ? await remotaDelPredio('familias', fam.predio_core_id, enc.local_id) : null
-        if (existente) {
-          enc.supabase_id = existente
-          await db.encuestas.update(enc.id!, { supabase_id: existente })
-        }
+      const fam = enc.familia_local_id ? await db.familias.where('local_id').equals(enc.familia_local_id).first() : undefined
+      const destino = await filaRemota('familias', COLS_ENC_SYNC, enc.supabase_id, fam?.predio_core_id ?? null, enc.local_id)
+      if ((destino?.id ?? null) !== (enc.supabase_id ?? null)) {
+        enc.supabase_id = destino?.id ?? null
+        await db.encuestas.update(enc.id!, { supabase_id: enc.supabase_id })
       }
 
       let finalStepCompleted = enc.step_completed
-      if (enc.supabase_id) {
-        const { data: remote } = await encTable()
-          .select('sec_general, sec_vivienda, sec_familia, sec_economia, sec_cultivos, sec_ganaderia, sec_tecnologia, sec_bosque, step_completed')
-          .eq('id', enc.supabase_id)
-          .single()
-        if (remote) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const r = remote as any
-          sec_general    = mergeJsonb(r.sec_general    ?? {}, sec_general)
-          sec_vivienda   = mergeJsonb(r.sec_vivienda   ?? {}, sec_vivienda)
-          sec_familia    = mergeJsonb(r.sec_familia    ?? {}, sec_familia)
-          sec_economia   = mergeJsonb(r.sec_economia   ?? {}, sec_economia)
-          sec_cultivos   = mergeCultivos(r.sec_cultivos ?? [], sec_cultivos)
-          sec_ganaderia  = mergeJsonb(r.sec_ganaderia  ?? {}, sec_ganaderia)
-          sec_tecnologia = mergeJsonb(r.sec_tecnologia ?? {}, sec_tecnologia)
-          sec_bosque     = mergeJsonb(r.sec_bosque     ?? {}, sec_bosque)
-          finalStepCompleted = Math.max(enc.step_completed, r.step_completed ?? 0)
-          // Actualizar Dexie local
-          await db.encuestas.update(enc.id!, {
-            sec_general:    sec_general    as EncuestaPredialRecord['sec_general'],
-            sec_vivienda:   sec_vivienda   as EncuestaPredialRecord['sec_vivienda'],
-            sec_familia:    sec_familia    as EncuestaPredialRecord['sec_familia'],
-            sec_economia:   sec_economia   as EncuestaPredialRecord['sec_economia'],
-            sec_cultivos,
-            sec_ganaderia:  sec_ganaderia  as EncuestaPredialRecord['sec_ganaderia'],
-            sec_tecnologia: sec_tecnologia as EncuestaPredialRecord['sec_tecnologia'],
-            sec_bosque:     sec_bosque     as EncuestaPredialRecord['sec_bosque'],
-            step_completed: finalStepCompleted,
-          })
-        }
+      if (destino) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const r = destino.fila as any
+        const base = enc.base_nube?.id === destino.id ? enc.base_nube : null
+        sec_general    = mergeJsonb(r.sec_general    ?? {}, sec_general,    base?.sec_general)
+        sec_vivienda   = mergeJsonb(r.sec_vivienda   ?? {}, sec_vivienda,   base?.sec_vivienda)
+        sec_familia    = mergeJsonb(r.sec_familia    ?? {}, sec_familia,    base?.sec_familia)
+        sec_economia   = mergeJsonb(r.sec_economia   ?? {}, sec_economia,   base?.sec_economia)
+        sec_cultivos   = mergeCultivos(r.sec_cultivos ?? [], sec_cultivos,  base?.sec_cultivos)
+        sec_ganaderia  = mergeJsonb(r.sec_ganaderia  ?? {}, sec_ganaderia,  base?.sec_ganaderia)
+        sec_tecnologia = mergeJsonb(r.sec_tecnologia ?? {}, sec_tecnologia, base?.sec_tecnologia)
+        sec_bosque     = mergeJsonb(r.sec_bosque     ?? {}, sec_bosque,     base?.sec_bosque)
+        finalStepCompleted = Math.max(enc.step_completed, r.step_completed ?? 0)
+        // Actualizar Dexie local
+        await db.encuestas.update(enc.id!, {
+          sec_general:    sec_general    as EncuestaPredialRecord['sec_general'],
+          sec_vivienda:   sec_vivienda   as EncuestaPredialRecord['sec_vivienda'],
+          sec_familia:    sec_familia    as EncuestaPredialRecord['sec_familia'],
+          sec_economia:   sec_economia   as EncuestaPredialRecord['sec_economia'],
+          sec_cultivos,
+          sec_ganaderia:  sec_ganaderia  as EncuestaPredialRecord['sec_ganaderia'],
+          sec_tecnologia: sec_tecnologia as EncuestaPredialRecord['sec_tecnologia'],
+          sec_bosque:     sec_bosque     as EncuestaPredialRecord['sec_bosque'],
+          step_completed: finalStepCompleted,
+        })
       }
 
       // Obtener predio_id/expediente_id (core) si la encuesta tiene familia padre
@@ -698,6 +663,10 @@ export async function syncPendingEncuestas(soloFamilias?: Set<string>): Promise<
         sec_ganaderia,
         sec_tecnologia,
         sec_bosque,
+        // Si alguien la borró en la oficina y este celular la sigue llenando (y no hay
+        // otra viva del predio), vuelve a aparecer: así se perdió de vista la de La
+        // Guajira el 2026-11-25. Ver filaRemota.
+        deleted_at:         null,
         updated_at:         new Date().toISOString(),
       }
 
@@ -719,6 +688,7 @@ export async function syncPendingEncuestas(soloFamilias?: Set<string>): Promise<
         sync_status: 'synced',
         sync_error:  null,
         supabase_id: data?.id ?? null,
+        base_nube:   data?.id ? { id: data.id, sec_general, sec_vivienda, sec_familia, sec_economia, sec_cultivos, sec_ganaderia, sec_tecnologia, sec_bosque } : null,
         updated_at:  new Date().toISOString(),
       })
       synced++

@@ -82,6 +82,13 @@ export function fusionarRevision(
   // El tipo de proyecto tampoco se pierde: una acción que no lo trae deja el que había.
   const proyecto = cambios.proyecto ?? previa.proyecto ?? null
 
+  // Un sitio dibujado en este celular que todavía no tiene zona en el servidor
+  // sigue siendo 'nueva' aunque después se corrija: 'modificada' sin zona_id el
+  // servidor la rechaza («zona_id es requerido») y la revisión quedaba atascada.
+  if (cambios.accion === 'modificada' && previa.accion === 'nueva' && !previa.zona_id) {
+    return { ...cambios, accion: 'nueva', metodo: cambios.metodo ?? previa.metodo, proyecto }
+  }
+
   if (cambios.accion === 'confirmada' && traeGeometriaPropia) {
     return {
       accion:  previa.accion,

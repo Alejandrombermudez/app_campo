@@ -1,10 +1,15 @@
 # Contexto — App de Campo (app_campo)
 
 > **Documento de traspaso entre sesiones.** Qué es esta app, qué se hizo, qué falta y cómo retomar.
-> Última actualización: **2026-10-21 (tarde)** — cada sitio lleva **tipo de proyecto** (Ley del Árbol,
+> Última actualización: **2026-12-10** — revisión completa: «Descargar para trabajar» sin señal, aviso de predio tomado
+> por otra persona, sincronización que solo sube lo cambiado en cada celular, y dos errores de sincronización corregidos
+> (sitio rechazado antes de subirlo; fila de la nube borrada). Detalle en `CLAUDE.md` § «Descargar para trabajar…».
+> Entrada con nombre + PIN desde el 2026-12-03 (§ «Rediseño» de `CLAUDE.md`).
+>
+> Antes: **2026-10-21 (tarde)** — cada sitio lleva **tipo de proyecto** (Ley del Árbol,
 > Mercado voluntario de carbono, Ganadería sostenible — nombres corregidos el 2026-10-27), rechazar pide motivo, la **caracterización biofísica se llena por sitio desde el editor
 > SIG** y las áreas de la capa de apoyo se usan o se rechazan (ver `CLAUDE.md` § «Sitios con tipo de proyecto…»).
-> Migración `migration_sitios_proyecto.sql` pendiente de correr.
+> `migration_sitios_proyecto.sql` ya corrió (verificado 2026-11-04 y 2026-12-10).
 > Antes ese día: **campo primero** en producción: corrió `migration_campo_primero.sql`
 > y la rama `campo-primero-ldh` se unió a `main`. Todo predio con expediente activo se ve en la app (ya no
 > exige SIG I ni «Enviar a Campo», ver `CLAUDE.md` §«Qué hace»), con capa de apoyo donde la hay. Lo que dicen
@@ -103,16 +108,20 @@ Claves de arquitectura:
      Vale estandarizar cómo lo escribe en el celular.
    - Versalles quedó con **2 zonas activas de 9** (7 descartadas). Si descartan las dos que quedan, el predio
      **desaparece del selector**: `core.v_predios_campo` exige al menos una zona no descartada.
-3. **Mapa base offline (PMTiles)**: hoy sin señal los polígonos y el GPS funcionan pero el fondo satelital no carga. Decisión ya tomada en docs: PMTiles sirve para el geovisor Y como mapa offline de campo.
-4. **Modo "caminar con GPS"**: dibujar/corregir zona grabando el track del técnico (decisión abierta en `ARQUITECTURA_DATOS.md`; hoy solo edición por vértices).
+3. **Mapa base offline (PMTiles)**: hoy sin señal los polígonos y el GPS funcionan pero el fondo satelital no carga. Decisión ya tomada en docs: PMTiles sirve para el geovisor Y como mapa offline de campo. «Descargar para trabajar» (2026-12-10) baja los formularios, no el satelital.
+4. ~~Modo "caminar con GPS"~~ hecho (2026-10-20, grabación automática del recorrido el 2026-11-09).
 5. **Foto por zona en el módulo SIG** (el diseño de `zona_revision` contemplaba `foto_url`; la columna no se incluyó — agregar cuando se implemente captura).
-6. ~~**Deploy de app_campo**~~ desplegada y en uso (repo `github.com/Alejandrombermudez/app_campo`, push a `main`).
-   Ojo con el service worker: tras un despliegue, si el celular sigue mostrando la versión vieja hay que
-   cerrar la app del todo y reabrirla.
-7. **`codigo_predio`**: ¿es lo mismo que `core.predios.codigo_catastral`? Sin resolver — hoy se pregunta en la evaluación.
-8. Revisar la app vieja `familias-res/` (quedó desactualizada; decidir si se archiva).
+6. ~~Deploy de app_campo~~ desplegada y en uso (repo `github.com/Alejandrombermudez/app_campo`, push a `main`).
+   Tras un despliegue la app muestra «Actualizar» (registerType 'prompt'); si no, cerrar la app del todo y reabrirla.
+7. ~~`codigo_predio`~~ resuelto: sale de jurídica (catastral o matrícula), ya no se teclea.
+8. ~~`familias-res/`~~ eliminada el 2026-08-12 (su historial sigue en el remoto).
 9. Kobo: migrar fotos históricas cuando vuelva (pendiente viejo, no de esta app).
-10. **Módulo legacy `Predio`** (`src/pages/Predio/`, rutas `/predio/nueva` y `/predio/:id`): tiene el dropdown manual "número de zonas" y crea zonas con `zona_id: null` — contradice la regla de "nunca fabricar zonas". Sin botón de acceso en la UI hoy, solo queda código muerto. Decidir si se retira (revisar antes si hay dispositivos con registros locales viejos en `db.predios`/`db.evaluaciones` sin sincronizar).
+10. **Código sin acceso desde la app**: `src/pages/Predio/` (dropdown manual "número de zonas", contradice la regla de no
+    fabricar zonas) y `src/pages/Stats.tsx` (reemplazada por «Mis respuestas» el 2026-12-03). Decidir si se retiran
+    (revisar antes si hay celulares con registros locales viejos en `db.predios` sin sincronizar).
+11. **Manual PDF desactualizado** desde el 2026-12-03 (entrada con PIN) y el 2026-12-10 (descargar, predio tomado).
+12. **Celulares con la versión vieja**: el 3 y el 4 de diciembre llegaron registros firmados «Oscar Losada» y «Natalia»,
+    nombres que la versión con PIN ya no produce. Pedir que pulsen «Actualizar».
 
 ## 5. Cómo probar en local
 

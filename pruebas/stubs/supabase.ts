@@ -8,12 +8,25 @@ export const tablas: Record<string, (cols: string) => Resp> = {}
 function consulta(tabla: string) {
   return {
     select: (cols: string) => {
+      // Filtros que usa la app: eq(col, v) e is(col, null). Se aplican si la tabla
+      // de mentira devuelve una lista.
+      const filtros: ((f: Record<string, unknown>) => boolean)[] = []
       const r = () => {
         const f = tablas[tabla]
         if (!f) throw new Error(`la prueba no espera lecturas de ${tabla}`)
-        return Promise.resolve(f(cols))
+        const res = f(cols)
+        if (Array.isArray(res.data)) res.data = res.data.filter(x => filtros.every(p => p(x as Record<string, unknown>)))
+        return Promise.resolve(res)
       }
-      const q = { eq: () => q, order: () => q, then: (ok: (v: Resp) => unknown, ko?: (e: unknown) => unknown) => r().then(ok, ko) }
+      const q = {
+        eq: (c: string, v: unknown) => { filtros.push(x => x[c] === v); return q },
+        is: (c: string, v: unknown) => { filtros.push(x => (x[c] ?? null) === v); return q },
+        not: () => q,
+        order: () => q,
+        abortSignal: () => q,
+        maybeSingle: () => r().then(res => ({ data: Array.isArray(res.data) ? (res.data[0] ?? null) : res.data, error: res.error })),
+        then: (ok: (v: Resp) => unknown, ko?: (e: unknown) => unknown) => r().then(ok, ko),
+      }
       return q
     },
   }

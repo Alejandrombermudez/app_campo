@@ -9,6 +9,8 @@ import { useOnlineStatus } from '../lib/useOnlineStatus'
 import { PRIORIZADOS } from '../lib/priorizados'
 import { pendientesPorPredio } from '../lib/pendientes'
 import { Pantalla, Fila, Etiqueta, Cargando, Vacio } from '../components/ui/Simple'
+import { listaTomados, tomadoPorOtro, type Tomado } from '../lib/descarga'
+import { fechaCorta } from '../lib/fecha'
 
 /**
  * Lista de predios (2026-12-03): «priorizados» = los 27 de Ley del Árbol, en el
@@ -27,8 +29,10 @@ export function PrediosPage() {
   const [error, setError] = useState<string | null>(null)
   const [estado, setEstado] = useState<EstadoDescarga | null>(getEstadoDescarga)
   const [intento, setIntento] = useState(0)
-  // En el celular: predio_id → con cambios sin subir o no
-  const [locales, setLocales] = useState<Map<string, boolean>>(new Map())
+  // En el celular: predio_id → con cambios sin subir / descargado para trabajar sin señal
+  const [locales, setLocales] = useState<Map<string, { cambios: boolean; descargado: boolean }>>(new Map())
+  // Quién tiene tomado cada predio (lo descargó y no ha sincronizado)
+  const [tomados, setTomados] = useState<Map<string, Tomado>>(new Map())
 
   useEffect(() => {
     let vivo = true
@@ -36,6 +40,7 @@ export function PrediosPage() {
       setCargando(true)
       const copia = await getPrediosHabilitadosCache()
       if (vivo) setPredios(copia)
+      listaTomados().then(t => { if (vivo) setTomados(t) }).catch(() => {})
       if (online) {
         const fresca = await refreshPrediosHabilitados()
         if (vivo) { setPredios(fresca); setEstado(getEstadoDescarga()) }
@@ -43,7 +48,8 @@ export function PrediosPage() {
       const [fams, { predios: pend }] = await Promise.all([db.familias.toArray(), pendientesPorPredio()])
       const conCambios = new Set(pend.map(p => p.familia.predio_core_id))
       if (vivo) {
-        setLocales(new Map(fams.filter(f => f.predio_core_id && !f.es_practica).map(f => [f.predio_core_id!, conCambios.has(f.predio_core_id)])))
+        setLocales(new Map(fams.filter(f => f.predio_core_id && !f.es_practica)
+          .map(f => [f.predio_core_id!, { cambios: conCambios.has(f.predio_core_id), descargado: !!f.descargado_at }])))
         setCargando(false)
       }
     })()
@@ -102,12 +108,14 @@ export function PrediosPage() {
         <Vacio>{q ? 'Ningún predio coincide con la búsqueda.' : online ? 'No hay predios en esta lista.' : 'Sin señal y sin predios guardados. Conéctate una vez para bajarlos.'}</Vacio>
       ) : lista.map(p => {
         const local = locales.get(p.predio_id)
+        const otro = tomadoPorOtro(tomados.get(p.predio_id))
         return (
           <Fila key={p.predio_id}
             titulo={p.nombre_predio}
             detalle={`${p.nombre_propietario}${p.municipio ? ` · ${p.municipio}` : ''}${p.vereda ? ` · ${p.vereda}` : ''}`}
-            extra={(local !== undefined || p.flujo_campo === 'campo_primero') ? <>
-              {local !== undefined && <Etiqueta tono={local ? 'aviso' : 'neutro'}>{local ? 'Por sincronizar' : 'En el celular'}</Etiqueta>}
+            extra={(local || otro || p.flujo_campo === 'campo_primero') ? <>
+              {otro && <Etiqueta tono="aviso">Lo tiene {otro.nombre.split(' ')[0]} · {fechaCorta(otro.desde)}</Etiqueta>}
+              {local && <Etiqueta tono={local.cambios ? 'aviso' : 'neutro'}>{local.cambios ? 'Por sincronizar' : local.descargado ? 'Descargado' : 'En el celular'}</Etiqueta>}
               {p.flujo_campo === 'campo_primero' && <Etiqueta>Se delimita en terreno</Etiqueta>}
             </> : undefined}
             onClick={() => abrir(p)}

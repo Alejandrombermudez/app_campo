@@ -217,4 +217,17 @@ export interface EncuestaPredialRecord {
   sec_ganaderia: Partial<EncuestaGanaderia>
   sec_tecnologia: Partial<EncuestaTecnologia>
   sec_bosque: Partial<EncuestaBosque>
+
+  // Copia de lo que había en la nube (ver EvaluacionRecord.base_nube y lib/fusion.ts).
+  base_nube?: {
+    id: string
+    sec_general?: Record<string, unknown>
+    sec_vivienda?: Record<string, unknown>
+    sec_familia?: Record<string, unknown>
+    sec_economia?: Record<string, unknown>
+    sec_cultivos?: CultivoRow[]
+    sec_ganaderia?: Record<string, unknown>
+    sec_tecnologia?: Record<string, unknown>
+    sec_bosque?: Record<string, unknown>
+  } | null
 }

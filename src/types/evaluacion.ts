@@ -331,6 +331,17 @@ export interface EvaluacionRecord {
   zonas: ZonaData[]
   seccion_6: Partial<SeccionRiesgos>
   seccion_7: Partial<SeccionFirmas>
+
+  // Copia de lo que había en la nube la última vez que se bajó o subió (fila `id`).
+  // Al sincronizar, lo que sigue igual a esto no se tocó aquí y no pisa lo de la
+  // nube (lib/fusion.ts). Ausente en registros anteriores al 2026-12-10.
+  base_nube?: {
+    id: string
+    seccion_1?: Record<string, unknown>
+    seccion_2?: Record<string, unknown>
+    seccion_6?: Record<string, unknown>
+    zonas?: ZonaData[]
+  } | null
 }
 
 // ─── Foto en IndexedDB ────────────────────────────────────────────────────────

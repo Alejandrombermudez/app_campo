@@ -98,6 +98,7 @@ const USUARIOS = [
   { id: '00000000-0000-4000-e000-000000000001', nombre: 'Ana Prueba', alias: ['Ana P.'], pin: null },
   { id: '00000000-0000-4000-e000-000000000002', nombre: 'Otra Persona', alias: [], pin: '1234' },
 ]
+const TOMADOS = new Map([[P(4), { usuario_id: USUARIOS[1].id, nombre: USUARIOS[1].nombre, desde: new Date(Date.now() - 864e5).toISOString() }]])
 function entrar({ p_usuario, p_pin, p_pin_nuevo }) {
   const u = USUARIOS.find(x => x.id === p_usuario)
   if (!u) return { ok: false, error: 'Esa persona ya no está en la lista.' }
@@ -187,6 +188,20 @@ http.createServer(async (req, res) => {
     const r = tabla(t[1], req, url, body)
     if ((req.headers.accept || '').includes('vnd.pgrst.object')) return r.length ? json(200, r[0]) : json(406, { code: 'PGRST116', message: 'no rows' })
     return json(req.method === 'POST' ? 201 : 200, r)
+  }
+  // Predios tomados (2026-12-10): el predio 4 lo tiene «Otra Persona» desde hace un día.
+  if (url.pathname === '/rest/v1/rpc/campo_predios_tomados') return json(200, [...TOMADOS.entries()].map(([predio_id, t]) => ({ predio_id, ...t })))
+  if (url.pathname === '/rest/v1/rpc/campo_tomar_predio' || url.pathname === '/rest/v1/rpc/campo_soltar_predio') {
+    const { p_predio, p_usuario } = JSON.parse(body || '{}')
+    const u = USUARIOS.find(x => x.id === p_usuario)
+    if (url.pathname.endsWith('soltar_predio')) {
+      const era = TOMADOS.get(p_predio)?.usuario_id === p_usuario
+      if (era) TOMADOS.delete(p_predio)
+      return json(200, era)
+    }
+    const antes = TOMADOS.get(p_predio)
+    TOMADOS.set(p_predio, { usuario_id: p_usuario, nombre: u?.nombre ?? '?', desde: new Date().toISOString() })
+    return json(200, { ok: true, antes: antes && antes.usuario_id !== p_usuario ? { nombre: antes.nombre, desde: antes.desde } : null })
   }
   if (url.pathname === '/rest/v1/rpc/zonas_de_predio') return json(200, filasZonas(JSON.parse(body || '{}').p_predio_id))
   if (url.pathname === '/rest/v1/rpc/capas_apoyo_campo') return json(200, filasCapas())

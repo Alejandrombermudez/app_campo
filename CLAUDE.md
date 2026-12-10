@@ -70,6 +70,40 @@ Publicado el 2026-12-03, después de correr `migration_campo_usuarios.sql` (veri
 - `manual/servidor_manual.mjs` ya responde la entrada (Ana Prueba crea su PIN; Otra Persona: 1234, y 1111 es temporal) y guarda familias/evaluaciones en
   memoria. **El manual PDF quedó desactualizado**: hay que rehacer las capturas.
 
+## Descargar para trabajar, predios tomados y cruce entre dos personas (2026-12-10)
+
+Pedido del usuario después de una revisión completa: «han tenido problemas aunque ya hayan precargado», y qué pasa si
+Oscar y Víctor trabajan el mismo predio.
+
+- **Por qué fallaba sin señal:** abrir la lista con señal baja la lista y los mapas, pero la encuesta y la evaluación de
+  la nube se bajaban al **abrir cada formulario**, con una consulta **sin límite de tiempo**. Con señal débil (el celular
+  cree estar en línea y no pasan datos) el botón quedaba cargando para siempre. Ahora `buscarRemotas` corta a los 10 s
+  (`abortSignal`) y el formulario se abre igual (se crea aquí y al sincronizar se sube sobre la de la nube).
+- **«Descargar para trabajar»** (ficha del predio, `lib/descarga.ts`): con señal baja la encuesta y la evaluación de la
+  nube, marca `familia.descargado_at` y desde ahí sus formularios **no tocan la red**. La lista dice «Descargado».
+- **Predios tomados** (`siembra.campo_predios_tomados`, RPC `campo_predios_tomados` / `campo_tomar_predio` /
+  `campo_soltar_predio`): descargar toma el predio; la lista y la ficha muestran «Lo tiene Oscar · 9 dic» y descargar uno
+  tomado por otro pide confirmar. **No bloquea** (un celular perdido lo dejaría trancado), solo informa. Se suelta al
+  sincronizar cuando el predio no queda con nada pendiente (`soltarSincronizados`, en `lib/sincronizar.ts`). Sin la
+  migración todo funciona menos el aviso. Copia en el celular: `ae_campo_tomados`.
+- **Cruce entre dos personas** (`lib/fusion.ts`): antes, al sincronizar, todo lo lleno del celular pisaba la nube, también
+  lo que solo venía de una descarga vieja: Víctor baja, Oscar corrige y sincroniza, Víctor sincroniza sin tocar esa
+  pregunta → volvía la respuesta vieja. Ahora cada registro guarda `base_nube` (lo que había en la nube al bajarlo o
+  subirlo) y **solo sube lo que se cambió en ese celular**. Si los dos cambian la misma pregunta, gana el último que
+  sincroniza. Lo vacío nunca borra. Registros sin base (de antes, o creados sin señal): como antes.
+- **A qué fila se sube** (`filaRemota` en `sync.ts`): la del `supabase_id` si sigue viva; si se borró o se fusionó, la
+  que quede del predio; si era una encuesta borrada y no hay otra, esa misma y **se revive** (`deleted_at = null`, lo que
+  pasó a mano con La Guajira el 2026-12-02). Si la consulta falla, no se sube a ciegas (el registro queda pendiente).
+  Antes, un `supabase_id` de una fila borrada hacía fallar `update … .single()` en cada sincronización.
+- **Sitio dibujado aquí y rechazado antes de subirlo**: se quita del celular (`rechazarSitio`). Antes viajaba como
+  'descartada' sin `zona_id`, el servidor lo rechazaba y quedaba con error para siempre; `syncPendingRevisiones` ahora
+  da por subidas esas (no hay nada que mandar) y manda como 'nueva' las 'modificada' sin `zona_id` (`fusionarRevision`
+  ya no las produce). Pruebas: `pruebas/fusion-duplicados.test.ts`.
+- `main.tsx` pide `navigator.storage.persist()`: sin eso Chrome puede borrar IndexedDB cuando falta espacio.
+- Migración: `../Intranet-AE/supabase/migrations/20261210114838_campo_predios_tomados_y_duplicados.sql` (también crea el
+  usuario **Desarrollo**, sin PIN, y retira las duplicadas de Las Brisas #2, La Palmera y El Diamante, con copia en
+  `siembra.campo_registros_retirados`). El servidor del manual (`manual/servidor_manual.mjs`) responde las RPC nuevas.
+
 ## Cómo lee/escribe datos (sin login, anon)
 
 - Lee `core.v_predios_campo` — vista angosta, la **única** puerta de lectura de `core.*` para anon.
@@ -277,10 +311,10 @@ No escribas hexadecimales en clases: usa `bosque`, `ambar`, `hueso`…
 
 ## Reglas
 
-- No ejecutar DDL. Migraciones en `../Intranet-AE/docs/sql/`, las corre el usuario.
+- No ejecutar DDL. Desde el 2026-12-07 las migraciones nuevas van en `../Intranet-AE/supabase/migrations/` (skill `nueva-migracion`; las de `docs/sql/` son el historial) y las aplica el usuario.
 - `migration_zona_revision.sql` **ya se corrió** (2026-07-28) y `migration_geo_versionado.sql` también (2026-08-11, verificado por REST el 12: `geo.zonas_lote` existe, `revisar_zona` con 10 argumentos sin sobrecarga duplicada). Las correcciones de zonas hechas en campo sincronizan.
-  `migration_sitios_proyecto.sql` (tipo de proyecto, capa de apoyo que se trabaja) está escrita el 2026-10-21 y
-  **pendiente de correr**: hasta entonces la app funciona y guarda todo en el celular (ver arriba).
+  `migration_sitios_proyecto.sql` (tipo de proyecto, capa de apoyo que se trabaja) **ya corrió** (verificado el
+  2026-11-04 por REST y el 2026-12-10 por el MCP: las tres RPC existen y 72 revisiones traen proyecto).
   `migration_campo_primero.sql` corrió el 2026-10-21 (`revisar_zona_campo`, `decidir_limite`, `capas_apoyo_campo`
   y `geo.capas_apoyo` verificados por REST), y ese mismo día la carga de Elegibilidad LDH (fuera del repo):
   9 límites de predio y 187 áreas elegibles como capa de apoyo en 38 predios.

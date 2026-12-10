@@ -45,7 +45,9 @@ async function abrir(familia: FamiliaRecord, revisiones: RevisionRecord[]): Prom
   // sea, desde otro celular o antes de reinstalar— se descarga esa y se sigue
   // llenando, en vez de crear otra. Sin señal se crea aquí y, al sincronizar,
   // se sube sobre la que haya (ver syncPendingEvaluaciones).
-  if (familia.predio_core_id && !familia.es_practica && navigator.onLine) {
+  // Un predio descargado ya trajo lo de la nube: no se consulta otra vez (sin señal
+  // esa consulta era la que dejaba el botón cargando).
+  if (familia.predio_core_id && !familia.es_practica && !familia.descargado_at && navigator.onLine) {
     const remota = (await buscarRemotas('evaluaciones_campo', familia.predio_core_id).catch(() => []))[0]
     if (remota) {
       const d = await descargar(remota)

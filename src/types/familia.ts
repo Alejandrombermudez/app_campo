@@ -46,6 +46,13 @@ export interface FamiliaRecord {
   // sigue con lo que se descargó al abrir el predio.
   sig_actualizado_at?: string | null
 
+  // «Descargar para trabajar» (lib/descarga.ts, 2026-12-10): cuándo se bajó todo
+  // lo del predio. Descargado, sus formularios abren sin tocar la red.
+  descargado_at?: string | null
+  // Este celular lo tiene tomado en la nube (siembra.campo_predios_tomados): los
+  // demás ven que alguien lo está trabajando. Se suelta al sincronizarlo todo.
+  tomado?: boolean
+
   // Predio de práctica para capacitación (ver lib/practica.ts): no representa
   // un predio real, nunca se sincroniza a Supabase (ver guards en lib/sync.ts).
   es_practica?:       boolean

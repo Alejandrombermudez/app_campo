@@ -60,7 +60,9 @@ export async function buscarRemotas(tabla: Tabla, predioId: string): Promise<Rem
   let q = supabase.schema('siembra').from(tabla).select(tabla === 'familias' ? COLS_ENC : COLS_EV).eq('predio_id', predioId)
   // En familias, ni las borradas ni la fila vacía que deja la intranet al pasar el predio a campo.
   if (tabla === 'familias') q = q.is('deleted_at', null).not('step_completed', 'is', null)
-  const { data, error } = await q
+  // Con señal débil el celular cree que está en línea pero no pasan datos: sin
+  // límite de tiempo, abrir un formulario se quedaba cargando para siempre.
+  const { data, error } = await q.abortSignal(AbortSignal.timeout(10000))
   if (error) throw new Error(error.message)
   return ((data ?? []) as unknown as Datos[]).map(f => aRemota(tabla, f))
     .sort((a, b) => respondidas(b) - respondidas(a) || b.updated_at.localeCompare(a.updated_at))
@@ -129,6 +131,13 @@ async function descargarEncuesta(r: Remota, familia: FamiliaRecord): Promise<Des
     sec_tecnologia: (f.sec_tecnologia ?? {}) as EncuestaPredialRecord['sec_tecnologia'],
     sec_bosque:     (f.sec_bosque     ?? {}) as EncuestaPredialRecord['sec_bosque'],
   }
+  // Lo que se baja es la base: al sincronizar solo sube lo que se cambie encima (lib/fusion.ts).
+  const base_nube = {
+    id: r.id,
+    sec_general: desdeNube.sec_general, sec_vivienda: desdeNube.sec_vivienda, sec_familia: desdeNube.sec_familia,
+    sec_economia: desdeNube.sec_economia, sec_cultivos: desdeNube.sec_cultivos, sec_ganaderia: desdeNube.sec_ganaderia,
+    sec_tecnologia: desdeNube.sec_tecnologia, sec_bosque: desdeNube.sec_bosque,
+  } as EncuestaPredialRecord['base_nube']
   if (local) {
     if (local.supabase_id && local.supabase_id !== r.id) {
       return { ok: false, error: 'Este celular ya tiene otra encuesta de este predio. Sincronízala primero.' }
@@ -136,7 +145,7 @@ async function descargarEncuesta(r: Remota, familia: FamiliaRecord): Promise<Des
     if (!local.supabase_id) {
       await db.encuestas.update(local.id!, { supabase_id: r.id, sync_status: 'pending', sync_error: null })
     } else if (local.sync_status === 'synced') {
-      await db.encuestas.update(local.id!, { ...desdeNube, sync_status: 'synced', sync_error: null })
+      await db.encuestas.update(local.id!, { ...desdeNube, base_nube, sync_status: 'synced', sync_error: null })
     }
     return { ok: true, local_id: local.local_id }
   }
@@ -153,6 +162,7 @@ async function descargarEncuesta(r: Remota, familia: FamiliaRecord): Promise<Des
     municipio:          familia.municipio,
     vereda:             familia.vereda,
     ...desdeNube,
+    base_nube,
   }
   await db.encuestas.add(nueva)
   return { ok: true, local_id: nueva.local_id }
@@ -172,6 +182,9 @@ async function descargarEvaluacion(r: Remota, familia: FamiliaRecord): Promise<D
     zonas,
     num_zonas:      zonas.length,
   }
+  const base_nube: EvaluacionRecord['base_nube'] = {
+    id: r.id, seccion_1: desdeNube.seccion_1, seccion_2: desdeNube.seccion_2, seccion_6: desdeNube.seccion_6, zonas,
+  }
   if (local) {
     if (local.supabase_id && local.supabase_id !== r.id) {
       return { ok: false, error: 'Este celular ya tiene otra evaluación de este predio. Sincronízala primero.' }
@@ -179,7 +192,7 @@ async function descargarEvaluacion(r: Remota, familia: FamiliaRecord): Promise<D
     if (!local.supabase_id) {
       await db.evaluaciones.update(local.id!, { supabase_id: r.id, sync_status: 'pending', sync_error: null })
     } else if (local.sync_status === 'synced') {
-      await db.evaluaciones.update(local.id!, { ...desdeNube, sync_status: 'synced', sync_error: null })
+      await db.evaluaciones.update(local.id!, { ...desdeNube, base_nube, sync_status: 'synced', sync_error: null })
     }
     return { ok: true, local_id: local.local_id }
   }
@@ -199,6 +212,7 @@ async function descargarEvaluacion(r: Remota, familia: FamiliaRecord): Promise<D
     // Las firmas no se bajan: siguen en la nube y al sincronizar no se borran.
     seccion_7:        {},
     ...desdeNube,
+    base_nube,
   }
   await db.evaluaciones.add(nueva)
   return { ok: true, local_id: nueva.local_id }

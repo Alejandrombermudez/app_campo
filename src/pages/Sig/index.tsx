@@ -690,6 +690,16 @@ export function SigPage() {
     const m = motivo.trim()
     setObs(m)
     setRechazando(false)
+    // Un sitio dibujado en este celular que nunca se subió no existe en el
+    // servidor: rechazarlo es quitarlo de aquí. Mandarlo como 'descartada' sin
+    // zona_id el servidor lo rechaza y la revisión quedaba con error para siempre.
+    const r = zonaSel.revision
+    if (!zonaSel.zona_id && r && r.accion === 'nueva' && r.sync_status !== 'synced') {
+      await db.revisiones.delete(r.id!)
+      setSelNum(null)
+      await cargar()
+      return
+    }
     await upsertRevision(
       { revision: zonaSel.revision, zona_id: zonaSel.zona_id, numero: zonaSel.zona_numero, tipo: 'restauracion' },
       { accion: 'descartada', metodo: null, geojson: null, area_ha: null },
