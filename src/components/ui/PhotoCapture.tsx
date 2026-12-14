@@ -54,6 +54,7 @@ export function PhotoCapture({
   const [mostrada, setMostrada] = useState<Mostrada | null>(null)
   const [loading, setLoading] = useState(false)
   const [showRef, setShowRef] = useState(false)
+  const [confirmar, setConfirmar] = useState(false)
 
   // Qué foto mostrar. Hasta el 2026-12-14 solo se buscaba por `currentPhotoId`, y al
   // sincronizar la evaluación ese id se vuelve URL: la foto seguía en el celular pero
@@ -106,6 +107,7 @@ export function PhotoCapture({
   }
 
   async function handleRemove() {
+    setConfirmar(false)
     setMostrada(null)
     // Fuera también del celular, todas las de este campo: al sincronizar, la URL se
     // busca por el nombre del campo (lib/fotos.ts) y una foto quitada no debe volver
@@ -149,7 +151,8 @@ export function PhotoCapture({
             <img src={mostrada.src} alt="foto" className="w-full rounded-lg object-cover max-h-48" />
             <button
               type="button"
-              onClick={handleRemove}
+              onClick={() => setConfirmar(true)}
+              aria-label="Eliminar foto"
               className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1"
             >
               <X size={14} />
@@ -165,6 +168,32 @@ export function PhotoCapture({
           {botones}
         </div>
       ) : botones}
+
+      {/* Quitar una foto pide confirmación (2026-12-14): sin subir, no se recupera. */}
+      {confirmar && mostrada?.origen === 'celular' && (
+        <div className="fixed inset-0 z-[2000] bg-black/50 flex items-center justify-center p-4" onClick={() => setConfirmar(false)}>
+          <div role="alertdialog" aria-modal="true" className="bg-white w-full max-w-sm rounded-3xl p-5 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="space-y-1.5">
+              <p className="text-base font-bold text-gray-900">¿Eliminar esta foto?</p>
+              <p className="text-sm text-gray-600">
+                {mostrada.subida
+                  ? 'Se borra de este celular. La copia que ya subió a la nube se conserva.'
+                  : 'Todavía no se ha subido: si la eliminas, se pierde y no se puede recuperar.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setConfirmar(false)}
+                className="rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-gray-800">
+                Cancelar
+              </button>
+              <button type="button" onClick={handleRemove}
+                className="rounded-xl bg-red-600 py-3 text-sm font-semibold text-white">
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
       <input ref={galeriaRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
