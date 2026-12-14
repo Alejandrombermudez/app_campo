@@ -14,6 +14,7 @@ class Tabla {
     return { toArray: () => Promise.resolve(this.filas.filter(pred).map(f => ({ ...f }))) }
   }
   clear() { this.filas = []; return Promise.resolve() }
+  toArray() { return Promise.resolve(this.filas.map(f => ({ ...f }))) }
   bulkAdd(fs: Fila[]) { for (const f of fs) this.add(f); return Promise.resolve() }
   get(clave: unknown) { return Promise.resolve(this.filas.find(f => f.predio_id === clave || f.id === clave)) }
   orderBy(campo: string) {
@@ -24,6 +25,9 @@ class Tabla {
     const sobre = (pred: (f: Fila) => boolean) => ({
       first: () => Promise.resolve(this.filas.find(pred)),
       toArray: () => Promise.resolve(this.filas.filter(pred).map(f => ({ ...f }))),
+      filter: (otro: (f: Fila) => boolean) => ({
+        toArray: () => Promise.resolve(this.filas.filter(f => pred(f) && otro(f)).map(f => ({ ...f }))),
+      }),
     })
     return {
       equals: (v: unknown) => sobre(f => f[campo] === v),

@@ -316,6 +316,22 @@ instalada, por eso las páginas van como imágenes. Después de rehacer el manua
 `capture`, y en Android eso abre la cámara directo sin dejar escoger una foto ya tomada, aunque el botón dijera
 «Tomar foto / Galería».
 
+## Fotos y firmas que no subían (2026-12-14)
+
+Hasta ese día **ninguna** foto ni firma llegó al bucket `campo-fotos`: la subida usa `upsert: true` y el bucket
+solo tenía la política de INSERT para `anon`; el upsert pide también SELECT (y UPDATE si el archivo ya existe).
+Storage respondía `42501 new row violates row-level security policy` y la app solo lo escribía en la consola,
+marcaba la evaluación como subida y dejaba `foto_*_url: null`. Arreglo del permiso:
+`../Intranet-AE/supabase/migrations/20261214150901_campo_fotos_subida.sql`. En la app:
+- `uploadPhoto`/`uploadSignature` devuelven el motivo; si algo no sube, la evaluación queda en `error` con
+  «N foto(s) o firma(s) sin subir: …» (se ve en Sincronizar) y la foto guarda `sync_error`.
+- `syncPendingEvaluaciones` también toma las evaluaciones ya subidas que tienen fotos `pending`, y Sincronizar
+  cuenta «N foto(s) sin subir» por predio (`lib/pendientes.ts`): las fotos que quedaron en los celulares suben solas.
+- La URL de cada foto se pone **por el nombre del campo** (`lib/fotos.ts`, `<prefijo>_<campo>`), no por
+  `foto_*_id`: al subir, la copia del celular cambia el id por la URL y el enlace se perdía.
+- Quitar una foto (la X) la borra del celular, para que no se pegue a la zona por su nombre.
+Pruebas: `pruebas/fotos-subida.test.ts`.
+
 ## Estilo (2026-10-20)
 
 Paleta del manual 2024 y las familias de Tailwind remapeadas a la marca en `src/index.css` (como la intranet):

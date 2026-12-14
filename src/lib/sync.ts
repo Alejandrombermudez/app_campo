@@ -1,12 +1,13 @@
 import { db } from '../db/schema'
 import { supabase, evalTable } from './supabase'
 import type { PhotoRecord, ZonaData, EvaluacionRecord } from '../types/evaluacion'
-import { prefijoFotos, vincularZonaNueva } from '../types/evaluacion'
+import { vincularZonaNueva } from '../types/evaluacion'
 import { tipoRevision, type RevisionRecord } from '../types/revision'
 import { normalizarProyecto } from './proyectos'
 import type { EncuestaPredialRecord } from '../types/encuesta'
 import { buscarRemotas } from './respuestas'
 import { mergeJsonb, mergeZonas, mergeCultivos } from './fusion'
+import { urlsPorCampo, ponerUrlsFotos, avisoFotos } from './fotos'
 
 function encTable()     { return supabase.schema('siembra').from('familias') }
 function predioTable()  { return supabase.schema('siembra').from('evaluaciones_campo') }
@@ -69,18 +70,41 @@ function entra(soloFamilias: Set<string> | undefined, familiaLocalId: string | n
 }
 
 // ─── Subir una foto al bucket campo-fotos ────────────────────────────────────
-async function uploadPhoto(photo: PhotoRecord, localId: string): Promise<string | null> {
+// Devuelven la URL o el motivo del error. Hasta el 2026-12-14 devolvían null y el
+// error solo iba a la consola: ninguna foto subió y nadie se enteró.
+type Subida = { url: string; error: null } | { url: null; error: string }
+
+async function subirArchivo(path: string, archivo: Blob, tipo: string): Promise<Subida> {
+  try {
+    const { error } = await supabase.storage
+      .from('campo-fotos')
+      .upload(path, archivo, { contentType: tipo, upsert: true })
+    if (error) { console.error('[subir foto]', path, error); return { url: null, error: error.message || String(error) } }
+    const { data } = supabase.storage.from('campo-fotos').getPublicUrl(path)
+    return { url: data.publicUrl, error: null }
+  } catch (err) {
+    return { url: null, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+async function uploadPhoto(photo: PhotoRecord, localId: string): Promise<Subida> {
   const ext = photo.mime_type.includes('png') ? 'png' : 'jpg'
-  const path = `${localId}/${photo.field_key}.${ext}`
+  return subirArchivo(`${localId}/${photo.field_key}.${ext}`, photo.blob, photo.mime_type)
+}
 
-  const { error } = await supabase.storage
-    .from('campo-fotos')
-    .upload(path, photo.blob, { contentType: photo.mime_type, upsert: true })
-
-  if (error) { console.error('upload photo error', error); return null }
-
-  const { data } = supabase.storage.from('campo-fotos').getPublicUrl(path)
-  return data.publicUrl
+/** Sube las fotos pendientes de un registro; anota en cada una si falló. Devuelve los motivos. */
+async function subirFotosPendientes(localId: string): Promise<string[]> {
+  const pendientes = await db.photos
+    .where('local_evaluacion_id').equals(localId)
+    .filter(p => p.sync_status === 'pending')
+    .toArray()
+  const fallas: string[] = []
+  for (const photo of pendientes) {
+    const r = await uploadPhoto(photo, localId)
+    if (r.error === null) await db.photos.update(photo.id!, { sync_status: 'synced', uploaded_url: r.url, sync_error: null })
+    else { fallas.push(r.error); await db.photos.update(photo.id!, { sync_error: r.error }) }
+  }
+  return fallas
 }
 
 // ─── Convertir firma dataURL → Blob ──────────────────────────────────────────
@@ -94,19 +118,12 @@ function dataURLtoBlob(dataURL: string): Blob {
 }
 
 // ─── Subir firma (dataURL) al bucket ─────────────────────────────────────────
-async function uploadSignature(dataURL: string, localId: string, role: string): Promise<string | null> {
+/** Sube una firma; si falla, anota el motivo en `fallas` y devuelve null. */
+async function uploadSignature(dataURL: string, localId: string, role: string, fallas: string[]): Promise<string | null> {
   if (!dataURL) return null
-  const blob = dataURLtoBlob(dataURL)
-  const path = `${localId}/firma_${role}.png`
-
-  const { error } = await supabase.storage
-    .from('campo-fotos')
-    .upload(path, blob, { contentType: 'image/png', upsert: true })
-
-  if (error) { console.error('upload signature error', error); return null }
-
-  const { data } = supabase.storage.from('campo-fotos').getPublicUrl(path)
-  return data.publicUrl
+  const r = await subirArchivo(`${localId}/firma_${role}.png`, dataURLtoBlob(dataURL), 'image/png')
+  if (r.error) fallas.push(r.error)
+  return r.url
 }
 
 // ─── Respaldo y remapeo de zonas que el SIG cambió por debajo ────────────────
@@ -398,9 +415,13 @@ export async function syncPendingDecisionesApoyo(soloFamilias?: Set<string>): Pr
 export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promise<{ synced: number; errors: number }> {
   if (!navigator.onLine) return { synced: 0, errors: 0 }
 
-  const pending = (await db.evaluaciones
-    .where('sync_status').anyOf(['pending', 'error'])
-    .toArray()).filter(e => entra(soloFamilias, e.familia_local_id))
+  // También las que ya subieron pero dejaron fotos sin subir: hasta el 2026-12-14
+  // la evaluación quedaba 'synced' aunque sus fotos fallaran, y las fotos no se
+  // volvían a intentar nunca.
+  const conFotos = new Set((await db.photos.where('sync_status').equals('pending').toArray()).map(p => p.local_evaluacion_id))
+  const pending = (await db.evaluaciones.toArray())
+    .filter(e => e.sync_status === 'pending' || e.sync_status === 'error' || conFotos.has(e.local_id))
+    .filter(e => entra(soloFamilias, e.familia_local_id))
 
   let synced = 0, errors = 0
 
@@ -412,52 +433,21 @@ export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promi
         continue
       }
 
-      // 1. Subir fotos pendientes de esta evaluación
-      const pendingPhotos = await db.photos
-        .where('local_evaluacion_id').equals(ev.local_id)
-        .filter(p => p.sync_status === 'pending')
-        .toArray()
+      // 1. Subir fotos pendientes de esta evaluación (lo que falle queda pendiente y se avisa)
+      const fallas = await subirFotosPendientes(ev.local_id)
 
-      const photoUrlMap: Record<string, string> = {}
-      for (const photo of pendingPhotos) {
-        const url = await uploadPhoto(photo, ev.local_id)
-        if (url) {
-          photoUrlMap[photo.field_key] = url
-          await db.photos.update(photo.id!, { sync_status: 'synced', uploaded_url: url })
-        }
-      }
-
-      // 2. Recopilar URLs de fotos ya subidas
-      const allPhotos = await db.photos
-        .where('local_evaluacion_id').equals(ev.local_id)
-        .toArray()
-      for (const p of allPhotos) {
-        if (p.uploaded_url) photoUrlMap[p.field_key] = p.uploaded_url
-      }
+      // 2. URL de cada foto ya subida, por campo
+      const urls = urlsPorCampo(await db.photos.where('local_evaluacion_id').equals(ev.local_id).toArray())
 
       // 3. Subir firmas
       const f7 = ev.seccion_7 ?? {}
-      const firma_eval1_url  = f7.firma_evaluador1_dataurl  ? await uploadSignature(f7.firma_evaluador1_dataurl,  ev.local_id, 'eval1')  : null
-      const firma_eval2_url  = f7.firma_evaluador2_dataurl  ? await uploadSignature(f7.firma_evaluador2_dataurl,  ev.local_id, 'eval2')  : null
-      const firma_prop_url   = f7.firma_propietario_dataurl ? await uploadSignature(f7.firma_propietario_dataurl, ev.local_id, 'propietario') : null
+      const firma_eval1_url  = f7.firma_evaluador1_dataurl  ? await uploadSignature(f7.firma_evaluador1_dataurl,  ev.local_id, 'eval1', fallas)  : null
+      const firma_eval2_url  = f7.firma_evaluador2_dataurl  ? await uploadSignature(f7.firma_evaluador2_dataurl,  ev.local_id, 'eval2', fallas)  : null
+      const firma_prop_url   = f7.firma_propietario_dataurl ? await uploadSignature(f7.firma_propietario_dataurl, ev.local_id, 'propietario', fallas) : null
 
-      // 4. Sustituir IDs de fotos por URLs en las zonas
-      let zonas_data = ev.zonas.map(zona => {
-        // Fotos de un sitio caracterizado desde el editor SIG: `sitio_<uuid>_…`; las de antes, `zona_<n>_…`.
-        const pf = prefijoFotos(zona)
-        const s  = { ...zona.suelo }  as Record<string, unknown>
-        const l  = { ...zona.logistica } as Record<string, unknown>
-        const c  = { ...zona.cobertura } as Record<string, unknown>
-
-        if (c['foto_especies_id'])  { c['foto_especies_url']  = photoUrlMap[`${pf}_especies`]  ?? null; delete c['foto_especies_id']  }
-        if (s['foto_textura_id'])   { s['foto_textura_url']   = photoUrlMap[`${pf}_textura`]   ?? null; delete s['foto_textura_id']   }
-        if (s['foto_drenaje_id'])   { s['foto_drenaje_url']   = photoUrlMap[`${pf}_drenaje`]   ?? null; delete s['foto_drenaje_id']   }
-        if (s['foto_pendiente_id']) { s['foto_pendiente_url'] = photoUrlMap[`${pf}_pendiente`] ?? null; delete s['foto_pendiente_id'] }
-        if (s['foto_erosion_id'])   { s['foto_erosion_url']   = photoUrlMap[`${pf}_erosion`]   ?? null; delete s['foto_erosion_id']   }
-        if (l['foto_via_id'])       { l['foto_via_url']       = photoUrlMap[`${pf}_via`]       ?? null; delete l['foto_via_id']       }
-
-        return { ...zona, cobertura: c, suelo: s, logistica: l }
-      })
+      // 4. Sustituir IDs de fotos por URLs en las zonas (por campo: ver lib/fotos.ts).
+      // Fotos de un sitio caracterizado desde el editor SIG: `sitio_<uuid>_…`; las de antes, `zona_<n>_…`.
+      let zonas_data = ponerUrlsFotos(ev.zonas, urls)
 
       // 4b. Merge colaborativo: si ya existe en Supabase, combinar secciones
       // (el progreso local wins para campos no vacíos; remote conserva lo del otro colaborador)
@@ -550,15 +540,19 @@ export async function syncPendingEvaluaciones(soloFamilias?: Set<string>): Promi
         throw new Error(supMsg || JSON.stringify(error))
       }
 
+      // Las respuestas subieron; si una foto o firma no, la evaluación queda con
+      // error (se ve en Sincronizar) y se vuelve a intentar en la próxima.
+      const aviso = avisoFotos(fallas)
       await db.evaluaciones.update(ev.id!, {
-        sync_status: 'synced',
-        sync_error: null,
+        sync_status: aviso ? 'error' : 'synced',
+        sync_error: aviso,
         supabase_id: data?.id ?? null,
         // Lo que quedó en la nube: la base para saber qué se cambie aquí después.
         base_nube: data?.id ? { id: data.id, seccion_1, seccion_2, seccion_6, zonas: zonas_data as ZonaData[] } : null,
         updated_at: new Date().toISOString(),
       })
-      synced++
+      if (aviso) errors++
+      else synced++
     } catch (err: unknown) {
       const msg = err instanceof Error
         ? err.message
@@ -718,32 +712,15 @@ export async function syncPendingPredios(): Promise<{ synced: number; errors: nu
   for (const predio of pending) {
     try {
       // 1. Subir fotos pendientes de este predio
-      const pendingPhotos = await db.photos
-        .where('local_evaluacion_id').equals(predio.local_id)
-        .filter(p => p.sync_status === 'pending')
-        .toArray()
-
-      const photoUrlMap: Record<string, string> = {}
-      for (const photo of pendingPhotos) {
-        const url = await uploadPhoto(photo, predio.local_id)
-        if (url) {
-          photoUrlMap[photo.field_key] = url
-          await db.photos.update(photo.id!, { sync_status: 'synced', uploaded_url: url })
-        }
-      }
+      const fallas = await subirFotosPendientes(predio.local_id)
 
       // 2. Recopilar URLs ya subidas
-      const allPhotos = await db.photos
-        .where('local_evaluacion_id').equals(predio.local_id)
-        .toArray()
-      for (const p of allPhotos) {
-        if (p.uploaded_url) photoUrlMap[p.field_key] = p.uploaded_url
-      }
+      const photoUrlMap = urlsPorCampo(await db.photos.where('local_evaluacion_id').equals(predio.local_id).toArray())
 
       // 3. Subir firmas
       const f = predio.sec_firmas ?? {}
-      const firma_eval1_url = f.firma_evaluador1_dataurl ? await uploadSignature(f.firma_evaluador1_dataurl, predio.local_id, 'eval1') : null
-      const firma_eval2_url = f.firma_evaluador2_dataurl ? await uploadSignature(f.firma_evaluador2_dataurl, predio.local_id, 'eval2') : null
+      const firma_eval1_url = f.firma_evaluador1_dataurl ? await uploadSignature(f.firma_evaluador1_dataurl, predio.local_id, 'eval1', fallas) : null
+      const firma_eval2_url = f.firma_evaluador2_dataurl ? await uploadSignature(f.firma_evaluador2_dataurl, predio.local_id, 'eval2', fallas) : null
 
       // 4. Sustituir IDs de fotos por URLs en las zonas
       const zonas_data = predio.zonas.map(zona => {
@@ -857,14 +834,16 @@ export async function syncPendingPredios(): Promise<{ synced: number; errors: nu
         throw new Error('familias: ' + (m || JSON.stringify(encError)))
       }
 
+      const aviso = avisoFotos(fallas)
       await db.predios.update(predio.id!, {
-        sync_status:      'synced',
-        sync_error:       null,
+        sync_status:      aviso ? 'error' : 'synced',
+        sync_error:       aviso,
         supabase_eval_id: evalData?.id ?? null,
         supabase_enc_id:  encData?.id  ?? null,
         updated_at:       new Date().toISOString(),
       })
-      synced++
+      if (aviso) errors++
+      else synced++
     } catch (err: unknown) {
       const msg = err instanceof Error
         ? err.message

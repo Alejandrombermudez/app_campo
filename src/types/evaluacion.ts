@@ -354,4 +354,5 @@ export interface PhotoRecord {
   filename: string
   uploaded_url: string | null
   sync_status: 'pending' | 'synced'
+  sync_error?: string | null      // por qué no subió la última vez (se ve en Sincronizar)
 }

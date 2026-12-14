@@ -54,7 +54,7 @@ export function SincronizarPage() {
         <>
           {lista.map(p => {
             const id = p.familia.local_id
-            const partes = [p.evaluacion && 'evaluación', p.encuesta && 'encuesta', p.cambiosMapa > 0 && `${p.cambiosMapa} cambio(s) en el mapa`].filter(Boolean)
+            const partes = [p.evaluacion && 'evaluación', p.encuesta && 'encuesta', p.cambiosMapa > 0 && `${p.cambiosMapa} cambio(s) en el mapa`, p.fotos > 0 && `${p.fotos} foto(s) sin subir`].filter(Boolean)
             return (
               <label key={id} className={`flex items-start gap-3 bg-white border rounded-2xl px-4 py-3.5 ${marcados.has(id) ? 'border-gray-900' : 'border-gray-200'}`}>
                 <input type="checkbox" checked={marcados.has(id)} onChange={() => marcar(id)} className="mt-1 w-5 h-5 shrink-0" />

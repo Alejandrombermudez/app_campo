@@ -84,6 +84,9 @@ export function PhotoCapture({
 
   function handleRemove() {
     setPreview(null)
+    // Fuera también del celular: al sincronizar, la URL de cada campo se busca por su
+    // nombre (lib/fotos.ts) y una foto quitada no debe volver a pegarse a la zona.
+    if (currentPhotoId) db.photos.delete(currentPhotoId).catch(() => {})
     onRemove()
   }
 
