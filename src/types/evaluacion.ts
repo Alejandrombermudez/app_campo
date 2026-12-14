@@ -51,6 +51,7 @@ export interface SeccionCobertura {
   // Requisitos de Corpoamazonia (matriz del 2026-11-20): P11, P12, P20 y P22.
   especies_regeneracion?: string    // especies que se ven en la regeneración natural
   foto_especies_id?: number | null  // foto opcional para identificar especies
+  foto_especies_url?: string | null // la de la nube, cuando ya subió (2026-12-14)
   distancia_bosque_m?: number | null
   colinda_bosque_ronda?: boolean
   conecta_fragmentos?: boolean
@@ -76,6 +77,11 @@ export interface SeccionSuelo {
   foto_drenaje_id: number | null
   foto_pendiente_id: number | null
   foto_erosion_id: number | null
+  // URL en la nube, cuando ya subieron (al sincronizar el id se vuelve URL)
+  foto_textura_url?: string | null
+  foto_drenaje_url?: string | null
+  foto_pendiente_url?: string | null
+  foto_erosion_url?: string | null
   // Requisitos de Corpoamazonia (matriz del 2026-11-20): P07 y P21.
   muestra_suelo?: boolean
   codigo_muestra_suelo?: string
@@ -96,6 +102,7 @@ export interface SeccionLogistica {
   complejidad_acceso?: string       // ya no se pregunta (2026-11-13): la dicen medio, camino y tiempo
   descripcion_ruta: string
   foto_via_id: number | null
+  foto_via_url?: string | null
 }
 
 // ─── §6 Riesgos y Restricciones ──────────────────────────────────────────────

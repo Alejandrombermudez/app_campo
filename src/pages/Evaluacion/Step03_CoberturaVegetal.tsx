@@ -92,6 +92,7 @@ export function Step03({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
             fieldKey={`${pf}_especies`}
             localEvaluacionId={localEvaluacionId}
             currentPhotoId={data.foto_especies_id ?? null}
+            urlNube={data.foto_especies_url}
             onCapture={id => set('foto_especies_id', id)}
             onRemove={() => set('foto_especies_id', null)}
           />

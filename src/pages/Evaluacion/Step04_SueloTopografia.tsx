@@ -60,6 +60,7 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
           fieldKey={`${pf}_textura`}
           localEvaluacionId={localEvaluacionId}
           currentPhotoId={data.foto_textura_id ?? null}
+          urlNube={data.foto_textura_url}
           onCapture={id => set('foto_textura_id', id)}
           onRemove={() => set('foto_textura_id', null)}
           referenceImage={texRef?.image}
@@ -99,6 +100,7 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
           fieldKey={`${pf}_drenaje`}
           localEvaluacionId={localEvaluacionId}
           currentPhotoId={data.foto_drenaje_id ?? null}
+          urlNube={data.foto_drenaje_url}
           onCapture={id => set('foto_drenaje_id', id)}
           onRemove={() => set('foto_drenaje_id', null)}
         />
@@ -152,6 +154,7 @@ export function Step04({ zona, localEvaluacionId, fotoPrefijo, data, onChange }:
           fieldKey={`${pf}_erosion`}
           localEvaluacionId={localEvaluacionId}
           currentPhotoId={data.foto_erosion_id ?? null}
+          urlNube={data.foto_erosion_url}
           onCapture={id => set('foto_erosion_id', id)}
           onRemove={() => set('foto_erosion_id', null)}
         />

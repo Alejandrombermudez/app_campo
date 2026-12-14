@@ -329,7 +329,11 @@ marcaba la evaluación como subida y dejaba `foto_*_url: null`. Arreglo del perm
   cuenta «N foto(s) sin subir» por predio (`lib/pendientes.ts`): las fotos que quedaron en los celulares suben solas.
 - La URL de cada foto se pone **por el nombre del campo** (`lib/fotos.ts`, `<prefijo>_<campo>`), no por
   `foto_*_id`: al subir, la copia del celular cambia el id por la URL y el enlace se perdía.
-- Quitar una foto (la X) la borra del celular, para que no se pegue a la zona por su nombre.
+- Quitar una foto (la X) borra del celular todas las de ese campo, para que no se pegue a la zona por su nombre.
+- El formulario (`PhotoCapture`) muestra la foto aunque la zona ya no tenga `foto_*_id`: busca la última del campo
+  en el celular y, si no hay, la de la nube (`urlNube` = `foto_*_url`). Debajo dice «Guardada en el celular · falta
+  sincronizar» o «Subida a la nube». Antes, después de sincronizar, la foto desaparecía del formulario y la gente
+  creía que se había perdido.
 Pruebas: `pruebas/fotos-subida.test.ts`.
 
 ## Estilo (2026-10-20)

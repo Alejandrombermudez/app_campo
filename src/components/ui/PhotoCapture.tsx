@@ -6,6 +6,8 @@ interface PhotoCaptureProps {
   fieldKey: string
   localEvaluacionId: string
   currentPhotoId: number | null
+  /** La foto en la nube, si ya subió (`foto_*_url`). Se muestra cuando el celular no tiene la suya. */
+  urlNube?: string | null
   onCapture: (photoId: number) => void
   onRemove: () => void
   referenceImage?: string   // path relativo a /ref-images/
@@ -38,25 +40,46 @@ async function compressImage(file: File): Promise<Blob> {
   })
 }
 
+/** La foto que se muestra: la del celular (y si ya subió) o la de la nube. */
+type Mostrada = { src: string; origen: 'celular'; subida: boolean } | { src: string; origen: 'nube' }
+
 export function PhotoCapture({
-  fieldKey, localEvaluacionId, currentPhotoId,
+  fieldKey, localEvaluacionId, currentPhotoId, urlNube,
   onCapture, onRemove, referenceImage, referenceLabel,
 }: PhotoCaptureProps) {
   // Dos entradas: con `capture` Android abre la cámara directo y no deja escoger una foto
   // ya tomada; sin `capture` abre la galería (o el selector de archivos).
   const camaraRef  = useRef<HTMLInputElement>(null)
   const galeriaRef = useRef<HTMLInputElement>(null)
-  const [preview, setPreview] = useState<string | null>(null)
+  const [mostrada, setMostrada] = useState<Mostrada | null>(null)
   const [loading, setLoading] = useState(false)
   const [showRef, setShowRef] = useState(false)
 
-  // Cargar preview si ya existe foto
+  // Qué foto mostrar. Hasta el 2026-12-14 solo se buscaba por `currentPhotoId`, y al
+  // sincronizar la evaluación ese id se vuelve URL: la foto seguía en el celular pero
+  // el formulario volvía a «Tomar foto». Ahora, si no hay id, se busca la última foto
+  // de este campo en el celular (por su nombre, como al subir: lib/fotos.ts) y si
+  // tampoco hay, la de la nube.
   useEffect(() => {
-    if (!currentPhotoId) { setPreview(null); return }
-    db.photos.get(currentPhotoId).then(p => {
-      if (p) setPreview(URL.createObjectURL(p.blob))
-    })
-  }, [currentPhotoId])
+    let vigente = true
+    let objeto: string | null = null
+    ;(async () => {
+      const porId = currentPhotoId ? await db.photos.get(currentPhotoId) : undefined
+      const delCampo = porId ?? (await db.photos.where('local_evaluacion_id').equals(localEvaluacionId).toArray())
+        .filter(p => p.field_key === fieldKey)
+        .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
+      if (!vigente) return
+      if (delCampo) {
+        objeto = URL.createObjectURL(delCampo.blob)
+        setMostrada({ src: objeto, origen: 'celular', subida: delCampo.sync_status === 'synced' })
+      } else if (urlNube) {
+        setMostrada({ src: urlNube, origen: 'nube' })
+      } else {
+        setMostrada(null)
+      }
+    })()
+    return () => { vigente = false; if (objeto) URL.revokeObjectURL(objeto) }
+  }, [currentPhotoId, fieldKey, localEvaluacionId, urlNube])
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -73,7 +96,7 @@ export function PhotoCapture({
         uploaded_url: null,
         sync_status: 'pending',
       })
-      setPreview(URL.createObjectURL(blob))
+      setMostrada({ src: URL.createObjectURL(blob), origen: 'celular', subida: false })
       onCapture(id as number)
     } finally {
       setLoading(false)
@@ -82,54 +105,66 @@ export function PhotoCapture({
     }
   }
 
-  function handleRemove() {
-    setPreview(null)
-    // Fuera también del celular: al sincronizar, la URL de cada campo se busca por su
-    // nombre (lib/fotos.ts) y una foto quitada no debe volver a pegarse a la zona.
-    if (currentPhotoId) db.photos.delete(currentPhotoId).catch(() => {})
+  async function handleRemove() {
+    setMostrada(null)
+    // Fuera también del celular, todas las de este campo: al sincronizar, la URL se
+    // busca por el nombre del campo (lib/fotos.ts) y una foto quitada no debe volver
+    // a pegarse a la zona ni a aparecer aquí.
+    const delCampo = await db.photos.where('local_evaluacion_id').equals(localEvaluacionId).toArray()
+    await db.photos.bulkDelete(delCampo.filter(p => p.field_key === fieldKey).map(p => p.id!)).catch(() => {})
     onRemove()
   }
 
+  const botones = (
+    <div className="grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        onClick={() => camaraRef.current?.click()}
+        className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
+      >
+        <Camera size={22} />
+        <span className="text-sm">{mostrada ? 'Tomar otra' : 'Tomar foto'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => galeriaRef.current?.click()}
+        className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
+      >
+        <ImageIcon size={22} />
+        <span className="text-sm">Galería</span>
+      </button>
+    </div>
+  )
+
   return (
     <div className="space-y-2">
-      {preview ? (
-        <div className="relative">
-          <img src={preview} alt="foto" className="w-full rounded-lg object-cover max-h-48" />
-          <button
-            type="button"
-            onClick={handleRemove}
-            className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1"
-          >
-            <X size={14} />
-          </button>
+      {loading ? (
+        <div className="w-full border-2 border-dashed border-gray-300 rounded-lg py-6 flex flex-col items-center gap-2 text-gray-500">
+          <Loader2 size={24} className="animate-spin" />
+          <span className="text-sm">Procesando…</span>
         </div>
-      ) : (
-        loading ? (
-          <div className="w-full border-2 border-dashed border-gray-300 rounded-lg py-6 flex flex-col items-center gap-2 text-gray-500">
-            <Loader2 size={24} className="animate-spin" />
-            <span className="text-sm">Procesando…</span>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
+      ) : mostrada?.origen === 'celular' ? (
+        <div className="space-y-1">
+          <div className="relative">
+            <img src={mostrada.src} alt="foto" className="w-full rounded-lg object-cover max-h-48" />
             <button
               type="button"
-              onClick={() => camaraRef.current?.click()}
-              className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
+              onClick={handleRemove}
+              className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1"
             >
-              <Camera size={22} />
-              <span className="text-sm">Tomar foto</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => galeriaRef.current?.click()}
-              className="border-2 border-dashed border-gray-300 rounded-lg py-5 flex flex-col items-center gap-1.5 text-gray-600 hover:border-bosque hover:text-bosque transition-colors"
-            >
-              <ImageIcon size={22} />
-              <span className="text-sm">Galería</span>
+              <X size={14} />
             </button>
           </div>
-        )
-      )}
+          <p className="text-xs text-gray-500">{mostrada.subida ? 'Subida a la nube' : 'Guardada en el celular · falta sincronizar'}</p>
+        </div>
+      ) : mostrada?.origen === 'nube' ? (
+        // La de la nube no se quita desde aquí: se reemplaza tomando otra.
+        <div className="space-y-2">
+          <img src={mostrada.src} alt="foto" className="w-full rounded-lg object-cover max-h-48" />
+          <p className="text-xs text-gray-500">Subida a la nube (desde otro celular o antes de descargar)</p>
+          {botones}
+        </div>
+      ) : botones}
 
       <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
       <input ref={galeriaRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
