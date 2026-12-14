@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PendientePredio } from '../src/lib/pendientes'
 
 vi.mock('../src/db/schema', () => import('./stubs/db'))
-const { avisosDePendientes } = await import('../src/lib/avisos')
+const { avisosDePendientes, avisoDeEjemplo, avisosDelCelular } = await import('../src/lib/avisos')
 
 const predio = (nombre: string, fotos: number, errores: string[] = []) =>
   ({ familia: { nombre_predio: nombre }, encuesta: false, evaluacion: false, cambiosMapa: 0, fotos, errores }) as unknown as PendientePredio
@@ -31,5 +31,12 @@ describe('Aviso de fotos por subir', () => {
     expect(a.titulo).toBe('1 foto por subir')
     expect(a.tono).toBe('error')
     expect(a.detalle).toContain('La última vez no subieron')
+  })
+
+  it('el usuario Desarrollo ve un aviso de muestra; los demás no', async () => {
+    expect(avisoDeEjemplo().titulo).toBe('3 fotos por subir (ejemplo)')
+    expect(avisoDeEjemplo().detalle).toContain('solo lo ve el usuario Desarrollo')
+    expect((await avisosDelCelular('Desarrollo')).map(a => a.id)).toEqual(['ejemplo-fotos-por-subir'])
+    expect(await avisosDelCelular('Víctor Calderón')).toEqual([])
   })
 })

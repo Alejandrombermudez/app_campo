@@ -20,6 +20,7 @@ export function Home() {
   const navigate = useNavigate()
   const online = useOnlineStatus()
   const sesion = sesionActual()
+  const usuario = sesion?.nombre
   const [nPrio, setNPrio] = useState(PRIORIZADOS.length)
   const [nOtros, setNOtros] = useState<number | null>(null)
   const [pendientes, setPendientes] = useState(0)
@@ -38,9 +39,9 @@ export function Home() {
     // La lista se refresca al entrar con señal: así los predios están en el celular antes de salir.
     if (online) refreshPrediosHabilitados().then(contar).catch(() => {})
     cuantosPendientes().then(n => { if (vivo) setPendientes(n) })
-    avisosDelCelular().then(a => { if (vivo) setAvisos(a) }).catch(() => {})
+    avisosDelCelular(usuario).then(a => { if (vivo) setAvisos(a) }).catch(() => {})
     return () => { vivo = false }
-  }, [online])
+  }, [online, usuario])
 
   function cambiarPersona() {
     if (pendientes > 0 && !window.confirm(`Hay ${pendientes} predio(s) con cambios sin subir en este celular. No se pierden, pero quedarán para quien entre. ¿Cambiar de persona?`)) return

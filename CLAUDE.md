@@ -341,6 +341,8 @@ calculadas con lo que hay en el celular (sin servidor de notificaciones: se ven 
 señal). La primera: «N fotos por subir» con los predios; en rojo si la última vez no subieron. «Subir fotos»
 abre Sincronizar con esos predios ya marcados (`/sincronizar?marcar=fotos`). La lista de predios también dice
 «N fotos por subir». Un aviso nuevo se agrega en `avisosDePendientes`. Pruebas: `pruebas/avisos.test.ts`.
+El usuario **Desarrollo** ve además un aviso de muestra («3 fotos por subir (ejemplo)», `avisoDeEjemplo`), para
+enseñar cómo se ve sin dejar fotos pendientes en un celular.
 
 ## Estilo (2026-10-20)
 

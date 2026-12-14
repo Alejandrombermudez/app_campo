@@ -25,6 +25,7 @@ class Tabla {
     const sobre = (pred: (f: Fila) => boolean) => ({
       first: () => Promise.resolve(this.filas.find(pred)),
       toArray: () => Promise.resolve(this.filas.filter(pred).map(f => ({ ...f }))),
+      count: () => Promise.resolve(this.filas.filter(pred).length),
       filter: (otro: (f: Fila) => boolean) => ({
         toArray: () => Promise.resolve(this.filas.filter(f => pred(f) && otro(f)).map(f => ({ ...f }))),
       }),

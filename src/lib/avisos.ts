@@ -39,7 +39,28 @@ export function avisosDePendientes(predios: PendientePredio[]): Aviso[] {
   return avisos
 }
 
-export async function avisosDelCelular(): Promise<Aviso[]> {
+/**
+ * Usuario de pruebas de la app (siembra.campo_usuarios, creado en la migración
+ * 20261210114838). Ve además un aviso de muestra, para enseñar cómo se ve sin
+ * tener que dejar fotos pendientes en un celular (pedido del usuario, 2026-12-14).
+ */
+export const USUARIO_DEMO = 'Desarrollo'
+
+/** El aviso de muestra: el mismo que saldría con fotos de verdad, marcado como ejemplo. */
+export function avisoDeEjemplo(): Aviso {
+  const ejemplo = (nombre: string, fotos: number) =>
+    ({ familia: { nombre_predio: nombre }, encuesta: false, evaluacion: true, cambiosMapa: 0, fotos, errores: [] }) as unknown as PendientePredio
+  const [a] = avisosDePendientes([ejemplo('Predio de ejemplo', 2), ejemplo('Otro predio', 1)])
+  return {
+    ...a,
+    id: 'ejemplo-fotos-por-subir',
+    titulo: `${a.titulo} (ejemplo)`,
+    detalle: `${a.detalle} Este es de muestra: solo lo ve el usuario ${USUARIO_DEMO}.`,
+  }
+}
+
+export async function avisosDelCelular(usuario?: string | null): Promise<Aviso[]> {
   const { predios } = await pendientesPorPredio()
-  return avisosDePendientes(predios)
+  const avisos = avisosDePendientes(predios)
+  return usuario === USUARIO_DEMO ? [...avisos, avisoDeEjemplo()] : avisos
 }
