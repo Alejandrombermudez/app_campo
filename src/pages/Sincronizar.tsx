@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { UploadCloud, Loader2 } from 'lucide-react'
 import { useOnlineStatus } from '../lib/useOnlineStatus'
 import { pendientesPorPredio, type PendientePredio } from '../lib/pendientes'
@@ -17,11 +18,20 @@ export function SincronizarPage() {
   const [marcados, setMarcados] = useState<Set<string>>(new Set())
   const [subiendo, setSubiendo] = useState(false)
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null)
+  // Desde el aviso «fotos por subir» del inicio (?marcar=fotos): llegan marcados los
+  // predios con fotos pendientes, para subir con un solo toque.
+  const [params] = useSearchParams()
+  const marcarFotos = useRef(params.get('marcar') === 'fotos')
 
   const cargar = useCallback(async () => {
     const r = await pendientesPorPredio()
     setLista(r.predios)
     setAnteriores(r.anteriores)
+    if (marcarFotos.current) {
+      marcarFotos.current = false
+      setMarcados(new Set(r.predios.filter(p => p.fotos > 0).map(p => p.familia.local_id)))
+      return
+    }
     setMarcados(m => new Set([...m].filter(id => r.predios.some(p => p.familia.local_id === id))))
   }, [])
   useEffect(() => { cargar() }, [cargar])

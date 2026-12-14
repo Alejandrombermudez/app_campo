@@ -5,6 +5,8 @@ import { useOnlineStatus } from '../lib/useOnlineStatus'
 import { getPrediosHabilitadosCache, refreshPrediosHabilitados } from '../lib/core'
 import { PRIORIZADOS } from '../lib/priorizados'
 import { cuantosPendientes } from '../lib/pendientes'
+import { avisosDelCelular, type Aviso } from '../lib/avisos'
+import { Avisos } from '../components/ui/Avisos'
 import { cerrarSesion, sesionActual } from '../lib/sesion'
 import { AppAcciones } from '../components/ui/AppAcciones'
 import { Fila } from '../components/ui/Simple'
@@ -21,6 +23,7 @@ export function Home() {
   const [nPrio, setNPrio] = useState(PRIORIZADOS.length)
   const [nOtros, setNOtros] = useState<number | null>(null)
   const [pendientes, setPendientes] = useState(0)
+  const [avisos, setAvisos] = useState<Aviso[]>([])
 
   useEffect(() => {
     let vivo = true
@@ -35,6 +38,7 @@ export function Home() {
     // La lista se refresca al entrar con señal: así los predios están en el celular antes de salir.
     if (online) refreshPrediosHabilitados().then(contar).catch(() => {})
     cuantosPendientes().then(n => { if (vivo) setPendientes(n) })
+    avisosDelCelular().then(a => { if (vivo) setAvisos(a) }).catch(() => {})
     return () => { vivo = false }
   }, [online])
 
@@ -61,6 +65,8 @@ export function Home() {
       </header>
 
       <main className="flex-1 w-full max-w-xl mx-auto px-4 py-5 space-y-3">
+        <Avisos avisos={avisos} />
+
         <button onClick={() => navigate('/predios/priorizados')}
           className="w-full text-left bg-white border-2 border-gray-900 rounded-3xl px-5 py-5 flex items-center gap-4 active:bg-gray-100">
           <Star size={28} className="text-gray-900 shrink-0" />

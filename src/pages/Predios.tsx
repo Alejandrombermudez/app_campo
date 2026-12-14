@@ -30,7 +30,7 @@ export function PrediosPage() {
   const [estado, setEstado] = useState<EstadoDescarga | null>(getEstadoDescarga)
   const [intento, setIntento] = useState(0)
   // En el celular: predio_id → con cambios sin subir / descargado para trabajar sin señal
-  const [locales, setLocales] = useState<Map<string, { cambios: boolean; descargado: boolean }>>(new Map())
+  const [locales, setLocales] = useState<Map<string, { cambios: boolean; descargado: boolean; fotos: number }>>(new Map())
   // Quién tiene tomado cada predio (lo descargó y no ha sincronizado)
   const [tomados, setTomados] = useState<Map<string, Tomado>>(new Map())
 
@@ -47,9 +47,10 @@ export function PrediosPage() {
       }
       const [fams, { predios: pend }] = await Promise.all([db.familias.toArray(), pendientesPorPredio()])
       const conCambios = new Set(pend.map(p => p.familia.predio_core_id))
+      const fotos = new Map(pend.map(p => [p.familia.predio_core_id, p.fotos]))
       if (vivo) {
         setLocales(new Map(fams.filter(f => f.predio_core_id && !f.es_practica)
-          .map(f => [f.predio_core_id!, { cambios: conCambios.has(f.predio_core_id), descargado: !!f.descargado_at }])))
+          .map(f => [f.predio_core_id!, { cambios: conCambios.has(f.predio_core_id), descargado: !!f.descargado_at, fotos: fotos.get(f.predio_core_id) ?? 0 }])))
         setCargando(false)
       }
     })()
@@ -116,6 +117,7 @@ export function PrediosPage() {
             extra={(local || otro || p.flujo_campo === 'campo_primero') ? <>
               {otro && <Etiqueta tono="aviso">Lo tiene {otro.nombre.split(' ')[0]} · {fechaCorta(otro.desde)}</Etiqueta>}
               {local && <Etiqueta tono={local.cambios ? 'aviso' : 'neutro'}>{local.cambios ? 'Por sincronizar' : local.descargado ? 'Descargado' : 'En el celular'}</Etiqueta>}
+              {local && local.fotos > 0 && <Etiqueta tono="aviso">{local.fotos === 1 ? '1 foto por subir' : `${local.fotos} fotos por subir`}</Etiqueta>}
               {p.flujo_campo === 'campo_primero' && <Etiqueta>Se delimita en terreno</Etiqueta>}
             </> : undefined}
             onClick={() => abrir(p)}

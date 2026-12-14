@@ -336,6 +336,12 @@ marcaba la evaluación como subida y dejaba `foto_*_url: null`. Arreglo del perm
   creía que se había perdido.
 Pruebas: `pruebas/fotos-subida.test.ts`.
 
+**Avisos del inicio** (`lib/avisos.ts`, `components/ui/Avisos.tsx`, 2026-12-14): tarjetas arriba del inicio,
+calculadas con lo que hay en el celular (sin servidor de notificaciones: se ven al abrir la app, con o sin
+señal). La primera: «N fotos por subir» con los predios; en rojo si la última vez no subieron. «Subir fotos»
+abre Sincronizar con esos predios ya marcados (`/sincronizar?marcar=fotos`). La lista de predios también dice
+«N fotos por subir». Un aviso nuevo se agrega en `avisosDePendientes`. Pruebas: `pruebas/avisos.test.ts`.
+
 ## Estilo (2026-10-20)
 
 Paleta del manual 2024 y las familias de Tailwind remapeadas a la marca en `src/index.css` (como la intranet):
